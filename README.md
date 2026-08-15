@@ -6,49 +6,142 @@
 </p>
 
 <p align="center"><b>OmniSG — Omni-modal Scene Graph Platform</b><br>
-任意模态输入（文本 / 图像 / 视频 / 3D 点云 / RGB-D），自动编排解析 pipeline，输出统一格式的 Scene Graph，并提供 Web 可视化、Python SDK/CLI 与内置评测。</p>
+Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects the modality,
+orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
+with modality-native grounding and an interactive web visualization.</p>
+
+<p align="center">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <img alt="platform" src="https://img.shields.io/badge/local-Mac%20MPS%20%7C%20CUDA%20%7C%20CPU-green">
+</p>
 
 ---
 
-> 🚧 M1（骨架 + 文本 pipeline + Web demo）已完成；图像/视频/3D/评测在路上。完整设计见 [OmniSG-Design.md](OmniSG-Design.md)。
+## What it does
 
-## 快速开始
+| Modality | Pipeline | Grounding |
+|---|---|---|
+| **Text** | LLM parse → span alignment → verification | character spans (incl. coreference) |
+| **Image** | VLM triplets → rule dedup → grounding → per-pair relation refinement | bbox + mask (VLM box / **SAM 2.1** / **SAM 3** concept segmentation) |
+| **Video** | adaptive keyframes → per-frame SG → **SAM 2 dense track association** → temporal aggregation (gap bridging + change arbitration) → span recalibration | per-frame bbox/mask tracks + time ranges on nodes & edges |
+| **3D point cloud** | multi-view mesh rendering → instance segmentation (GT / **SAM 3 multi-view** / geometric) → multi-view VLM labeling → **3DSSG-style geometric relations** | upright OBB + per-point instance indices |
+
+Every modality outputs the same schema (`nodes / edges / groundings`), so visualization
+and evaluation are shared. Nodes carry dual-granularity names (`label` = coarse class,
+`raw_label` = free-form fine-grained); 3D edges likewise carry `predicate`
+(3DSSG-standard, deterministically computed from geometry) plus `raw_predicate`
+(natural language).
+
+LLM/VLM calls go through an OpenAI-compatible model registry (GPT / Qwen-VL /
+InternVL / vLLM / third-party proxies — one client covers them all). A built-in
+**`mock` provider runs the entire stack offline** — every pipeline, test, and web
+demo works without any API key.
+
+## Quick start
 
 ```bash
 conda create -n omnisg python=3.10 && conda activate omnisg
-pip install -e ".[image]"          # [image] = torch/transformers，本地 SAM 分割
-omnisg models download sam2        # SAM 2.1 权重 → checkpoints/sam2/（约 1.7GB）
-omnisg serve                       # → http://127.0.0.1:8230，默认 mock 模型离线可跑
+pip install -e ".[image,video,pointcloud]"   # torch/transformers/opencv/plyfile/scipy
+
+# local segmentation weights (optional but recommended)
+omnisg models download sam2     # SAM 2.1 hiera-large → checkpoints/sam2  (~1.7 GB)
+omnisg models download sam3     # SAM 3 (gated HF repo, accept license first) → checkpoints/sam3 (~6.4 GB)
+
+cp .env.example .env            # fill in OPENAI_API_KEY etc. (or skip and use the mock model)
+omnisg serve                    # → http://127.0.0.1:8230
 ```
 
-图像 grounding 算子在 [configs/config.yaml](configs/config.yaml) 的 `operators.image.ground` 切换：
-`vlm_box_ground`（纯 API，无本地模型）/ `sam2_box_ground`（默认，VLM 框 + SAM2.1 精细 mask）/
-`sam3_cascade`（SAM3 概念分割，需 facebook/sam3 访问获批 + `omnisg models download sam3`）。
+The web UI has four input tabs (text / image / video / 3D), a live pipeline progress
+view, and modality-native result views: highlighted source spans, mask overlays,
+a video player with frame-following tracks + entity/relation timeline lanes, and a
+Three.js solid-mesh 3D viewer with instance highlighting — all linked to the
+interactive graph. `评测` (evaluation) and `API 文档` pages are linked from the top bar.
 
-接入真实模型（三种方式任选）：
-
-1. **网页端**：右上角「⚙ API」→ 填 key（可改 base_url，第三方中转 / 本地 vLLM 都在这里配）→ 测试连接 → 保存，立即生效；
-2. **CLI**：`omnisg config gpt-4o --key sk-xxx --base-url https://... --test`；
-3. **文件**：`cp .env.example .env` 填入 `OPENAI_API_KEY` / `DASHSCOPE_API_KEY`（自动加载）。
-
-以上 1/2 写入 `configs/models.local.yaml`（已 gitignore，勿提交）。新模型在 [configs/models.yaml](configs/models.yaml) 登记，`default` 字段改默认模型。
+### CLI
 
 ```bash
-omnisg parse examples/text_demo.txt -o out.json --model gpt-4o
-omnisg models               # 列出模型注册表
+omnisg parse "A young girl feeds pigeons near the fountain."   # text
+omnisg parse photo.jpg --model gpt-4o                          # image
+omnisg parse clip.mp4                                          # video (SAM2 dense tracking)
+omnisg parse scan.ply                                          # 3D point cloud
+omnisg eval pred.json gold.json --protocols sgdet,predcls --report report.md
+omnisg config gpt-4o --key sk-... --base-url https://proxy/v1 --test
 ```
+
+### Python SDK
 
 ```python
 from omnisg import parse
-graph = parse("A young girl is feeding pigeons in the park.", model="gpt-4o")
-print([n.label for n in graph.nodes])
-graph.to_json("out.json")
+
+graph = parse("photo.jpg", model="gpt-4o")        # modality auto-detected
+graph = parse("scan.ply",  config={"pointcloud": {"seg": "sam3"}})
+print(graph.to_json())                            # unified SceneGraph JSON
+
+from omnisg.eval import evaluate
+report = evaluate(pred_graph, gold_graph, protocols="all", match="synset")
 ```
 
-测试：`pytest tests/`
+## Evaluation
 
-## 品牌
+Four standard protocols — **PredCls / SGCls / SGDet** (localization-aware, greedy
+node correspondence at IoU ≥ 0.5) and **phrase** (triplet-only) — each reporting
+Recall@K, No-Graph-Constraint Recall@K, Mean Recall@K and Top-K accuracy, plus
+predicate accuracy, node P/R/F1, grounding IoU. Open-vocabulary matching comes in
+four modes: `closed` (exact), `exact` (+singularization), `synset` (WordNet, 2-hop
+hypernyms), `soft` (embedding similarity). A GQA converter is included
+(`omnisg.eval.converters.gqa`); the web eval page and CLI share one implementation.
 
-- 标志：四段色谱弧（靛蓝→洋红）围合成 "O"，代表四种模态汇入同一场景图；环心为最小场景图。
-- 资产：[assets/](assets/)（`logo.svg` / `logo-dark.svg` / `mark.svg` / `mark-dark.svg` / `favicon.svg`）。
-- 主色 `#5552CE`；模态色谱 `#3D4DB7 → #6650D8 → #9153D1 → #BC55B4`（深色主题用亮阶变体）。
+## Configuration
+
+- `configs/config.yaml` — pipeline behavior: image `grounding_batch` / `refine_batch`
+  (precision vs. cost), per-modality operator overrides (`operators.image.ground:
+  sam3_cascade`), `video.*` (keyframe sampling, gap tolerance, `propagate_stride`
+  to trade tracking density for speed), `pointcloud.*` (segmentation backend,
+  render views, label votes, relation gating).
+- `configs/models.yaml` — model registry; add a model = add one entry
+  (name / provider / base_url / model_id / api_key / capabilities).
+  Keys resolve from `.env`; per-model overrides written by the web ⚙ API settings
+  panel live in `configs/models.local.yaml` (git-ignored).
+
+## Example data
+
+Only license-clean samples ship with the repo (`examples/text_demo.txt`,
+`examples/eval/{gold,pred}.json`). The datasets used during development are **not
+redistributable** and are git-ignored — fetch them yourself and drop them in place:
+
+- **3D**: [3RScan](https://github.com/WaldJohannaU/3RScan) scans +
+  [3DSSG](https://3dssg.github.io/) annotations → `examples/3D/<scan_id>/`
+  (the annotated PLY is auto-detected; textured mesh in the same folder enables
+  true-color rendering, `semseg.v2.json` enables GT upper-bound segmentation)
+- **Images**: any photos → `examples/images/`
+- **Videos**: any short clips → `examples/videos/`
+- **Eval**: [GQA](https://cs.stanford.edu/people/dorarad/gqa/) scene graphs →
+  `datasets/GQA/`, then `python scripts/prepare_gqa_sample.py`
+
+## Project layout
+
+```
+omnisg/
+  core/         schema (unified SceneGraph), modality detection, pipeline runner
+  pipelines/    per-modality step DAGs (YAML, operators swappable per step)
+  operators/    text_* / image_* / video_* / pc_*  pipeline operators
+  vision/       SAM2 / SAM2-video / SAM3 backends, point-cloud rendering, RLE
+  llm/          model registry + OpenAI-compatible client (+ offline mock)
+  eval/         protocols, matchers, metrics, dataset converters
+  server/       FastAPI job API
+  web_static/   no-build frontend (cytoscape + three.js, vendored)
+```
+
+## Roadmap
+
+- [x] M1 text · M2 image (SAM2/SAM3) · M3 evaluation · M4 video (dense tracking) · M5-a 3D point cloud
+- [ ] M5-b RGB-D sequences (ConceptGraphs-style back-projection, shares the 3D tail)
+- [ ] M5-c 3DSSG evaluation converter + upper-bound studies
+- [ ] VG-150 / PSG packaged ground truth, PyPI release, Dockerfile
+
+## License
+
+MIT (see `LICENSE`). SAM 2 / SAM 3 weights are downloaded separately under Meta's
+licenses; 3DSSG class/predicate vocabularies in `omnisg/resources/` follow the
+3DSSG release; vendored cytoscape.js & three.js keep their MIT licenses.
