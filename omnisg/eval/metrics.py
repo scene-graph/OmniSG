@@ -21,7 +21,8 @@ def _triplets(graph: SceneGraph) -> list[dict]:
     trips = [
         {"sid": e.subject, "oid": e.object,
          "subject": label.get(e.subject, ""), "predicate": e.predicate,
-         "object": label.get(e.object, ""), "confidence": e.confidence}
+         "object": label.get(e.object, ""), "confidence": e.confidence,
+         "time_range": e.time_range}  # 视频：关系成立的时间区间
         for e in graph.edges
     ]
     trips.sort(key=lambda t: -t["confidence"])
@@ -56,9 +57,21 @@ def correspond_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
     return corr
 
 
+def _time_compatible(p: dict, g: dict) -> bool:
+    """视频：pred/gt 均带 time_range 时要求时间区间相交（否则不同时段的
+    同名关系会串——"chasing[0-1]" 不应命中 GT "chasing[6-9]"）。任一方
+    无时间信息则不作时间约束（图像/文本不受影响）。"""
+    a, b = p.get("time_range"), g.get("time_range")
+    if not a or not b:
+        return True
+    return min(a[1], b[1]) - max(a[0], b[0]) > 0
+
+
 def _triplet_hit(p: dict, g: dict, matcher: LabelMatcher, mode: str,
                  corr: Optional[dict]) -> bool:
     """一条预测三元组是否命中一条 GT 三元组（按协议）。"""
+    if not _time_compatible(p, g):
+        return False
     if mode == "phrase":  # label 级：三项标签匹配即可，无定位约束
         return (matcher.match(p["subject"], g["subject"])
                 and matcher.match(p["predicate"], g["predicate"])
@@ -117,6 +130,58 @@ def _span_iou(spans_a: list, spans_b: list) -> float:
     return len(sa & sb) / union if union else 0.0
 
 
+def _time_iou(a: Optional[list], b: Optional[list]) -> Optional[float]:
+    """两个 [t0, t1] 时间区间的 IoU。"""
+    if not a or not b or len(a) != 2 or len(b) != 2:
+        return None
+    inter = max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
+    union = max(a[1], b[1]) - min(a[0], b[0])
+    return inter / union if union > 0 else None
+
+
+def _track_range(g) -> Optional[list]:
+    """track 的时间范围（优先 time_range，否则从帧区域推导）。"""
+    if g.time_range:
+        return g.time_range
+    times = [r.time for r in g.track if r.time is not None]
+    return [min(times), max(times)] if times else None
+
+
+def _track_iou(gp, gg) -> Optional[float]:
+    """视频 st-IoU = 时间区间 IoU × 帧配对空间 IoU 均值。
+
+    空间部分：以较稀疏一侧的 track 为基准，逐区域找对侧最近帧
+    （time 相差 ≤0.5s，无 time 字段则帧号相差 ≤5），mask IoU 优先、
+    bbox IoU 兜底；配不上对侧的区域计 0。pred 是关键帧稀疏 track、
+    gt 是逐帧稠密标注时也能公平对齐。
+    """
+    ta = [r for r in gp.track if r.bbox or r.mask_rle]
+    tb = [r for r in gg.track if r.bbox or r.mask_rle]
+    t_iou = _time_iou(_track_range(gp), _track_range(gg))
+    if not ta or not tb:
+        return t_iou  # 无帧区域：退化为纯时间 IoU
+    if len(ta) > len(tb):
+        ta, tb = tb, ta
+    use_time = all(r.time is not None for r in ta + tb)
+
+    def key(r):
+        return r.time if use_time else r.frame
+
+    tol = 0.5 if use_time else 5
+    tb_sorted = sorted(tb, key=key)
+    total = 0.0
+    for r in ta:
+        nearest = min(tb_sorted, key=lambda x: abs(key(x) - key(r)))
+        if abs(key(nearest) - key(r)) > tol:
+            continue  # 无对侧帧，计 0
+        iou = _mask_iou(r.mask_rle, nearest.mask_rle)
+        if iou is None:
+            iou = _box_iou(r.bbox, nearest.bbox) or 0.0
+        total += iou
+    spatial = total / len(ta)
+    return spatial * t_iou if t_iou is not None else spatial
+
+
 def _node_grounding_iou(pred_node, gt_node) -> Optional[float]:
     gp, gg = pred_node.grounding, gt_node.grounding
     if gp is None or gg is None or gp.type != gg.type:
@@ -127,6 +192,8 @@ def _node_grounding_iou(pred_node, gt_node) -> Optional[float]:
     if gp.type == "text_span":
         return _span_iou([s.model_dump() for s in gp.spans],
                          [s.model_dump() for s in gg.spans])
+    if gp.type == "video_track":
+        return _track_iou(gp, gg)
     return None
 
 
@@ -181,13 +248,18 @@ def triplet_scores(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
     ranked = _triplets(pred)
     gt_trips = _triplets(gt)
 
-    # graph constraint：每个有序 pair 仅保留最高分谓词
-    seen_pairs: set = set()
+    # graph constraint：每个有序 pair 仅保留最高分谓词。
+    # 视频扩展：同 pair 的多条谓词若时间区间互不相交（holding[2,5] 与
+    # throwing[5,6] 是不同时段的不同状态），不构成冲突、均可保留；
+    # 无时间信息的边维持经典 top-1 语义。
+    accepted_ranges: dict = {}
     constrained = []
     for t in ranked:
         key = (t["sid"], t["oid"])
-        if key not in seen_pairs:
-            seen_pairs.add(key)
+        prev = accepted_ranges.setdefault(key, [])
+        conflict = any(_time_compatible(t, {"time_range": tr}) for tr in prev)
+        if not conflict:
+            prev.append(t.get("time_range"))
             constrained.append(t)
     # A@K 的候选：pair 与任一 GT 对对应的预测（pair 视为给定，重新排序）
     given_pair = [p for p in ranked

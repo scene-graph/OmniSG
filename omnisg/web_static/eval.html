@@ -148,7 +148,7 @@
         <p>gold and pred use the <strong>same format</strong>: the unified OmniSG SceneGraph JSON — i.e. the format exported by &ldquo;Download JSON&rdquo; on the parse result page.
         Pass one object for a single sample; <strong>pass a JSON array for multiple samples</strong>, with gold and pred aligned one-to-one by index (lengths must match).</p>
         <pre class="doc-code">{
-  "meta": { "modality": "image" },          // text | image (other meta fields optional)
+  "meta": { "modality": "image" },          // text | image | video (other meta fields optional)
   "nodes": [
     {
       "id": "n0",                           // unique within the graph; referenced by edges
@@ -164,6 +164,13 @@
         // for text use instead:
         // "type": "text_span",
         // "spans": [{"start": 2, "end": 12}]  // character ranges, multiple allowed (coreference)
+        // for video use instead:
+        // "type": "video_track",
+        // "time_range": [2.0, 9.0],          // seconds the entity is present
+        // "track": [                          // per-frame regions (sparse keyframes are fine —
+        //   {"frame": 2, "time": 2.0,         //  matching pairs nearest frames within 0.5s)
+        //    "bbox": [x, y, w, h], "mask_rle": "..."}  // mask optional, preferred for IoU
+        // ]
       }
     }
   ],
@@ -173,7 +180,8 @@
       "subject": "n0",                      // node id
       "predicate": "holding",               // predicate (open-vocabulary, lowercase)
       "object": "n1",
-      "confidence": 0.9                     // optional; Recall@K sorts by it in descending order
+      "confidence": 0.9,                    // optional; Recall@K sorts by it in descending order
+      "time_range": [2.0, 5.0]              // video only: seconds the relation holds
     }
   ]
 }</pre>
@@ -218,7 +226,7 @@
           <tr><td class="mono">node P / R / F1</td>
               <td>Greedy node pairing: any label (or raw_label) passing label matching is a candidate; among candidates, the one with the highest grounding IoU wins. P = pairs / predicted nodes, R = pairs / GT nodes, F1 is the harmonic mean.</td></tr>
           <tr><td class="mono">grounding mean IoU / acc@0.5</td>
-              <td>Computed over paired nodes: for images, <strong>mask IoU</strong> when both sides have masks, otherwise bbox IoU; for text, character-set IoU (union over multiple spans). mean IoU is the average; acc@0.5 is the fraction with IoU ≥ 0.5. Pairs where either side lacks grounding are excluded (denominator is grounding_evaluated).</td></tr>
+              <td>Computed over paired nodes: for images, <strong>mask IoU</strong> when both sides have masks, otherwise bbox IoU; for text, character-set IoU (union over multiple spans); for video, <strong>st-IoU</strong> = time-range IoU × mean per-frame spatial IoU (regions of the sparser track are paired to the nearest frame of the other track within 0.5 s, so sparse keyframe predictions compare fairly against dense GT annotations; unpaired regions count 0). mean IoU is the average; acc@0.5 is the fraction with IoU ≥ 0.5. Pairs where either side lacks grounding are excluded (denominator is grounding_evaluated).</td></tr>
         </table>
         <p class="hint">Correspondence to the classic SGG protocols (<a href="https://github.com/KaihuaTang/Scene-Graph-Benchmark.pytorch/blob/master/METRICS.md" target="_blank" rel="noopener">Scene-Graph-Benchmark METRICS.md</a>):
         <code>SGDet/SGCls/PredCls</code> + <code>closed</code> matching + a vocabulary file ≈ their closed-vocabulary benchmark protocol (differences: our correspondence uses greedy rather than Hungarian matching, and no graph-constraint per-pair top-1 limit);

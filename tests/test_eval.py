@@ -34,9 +34,13 @@ def test_span_iou():
 
 
 def test_evaluate_on_examples():
-    """examples/eval/{gold,pred}.json：设计好的半对半错样例。"""
-    report = evaluate("examples/eval/pred.json", "examples/eval/gold.json",
-                      protocols=["phrase"], match="synset")
+    """examples/eval/{gold,pred}.json 的文本样本：设计好的半对半错样例。
+    （示例文件现为 [text, video] 数组，此测试只取文本样本）"""
+    import json
+
+    gold_text = json.load(open("examples/eval/gold.json"))[0]
+    pred_text = json.load(open("examples/eval/pred.json"))[0]
+    report = evaluate(pred_text, gold_text, protocols=["phrase"], match="synset")
     phrase = report["protocols"]["phrase"]
     other = report["other"]
     # GT 3 条关系：feeding 命中（woman~girl, pigeons~pigeon）；
@@ -156,3 +160,38 @@ def test_evaluate_sample_count_mismatch():
     gold = json.load(open("examples/eval/gold.json"))
     with pytest.raises(ValueError):
         evaluate([gold, gold], gold)
+
+def test_video_track_grounding_iou_and_protocols():
+    """video_track grounding: st-IoU 参与节点对应与 grounding 指标。"""
+    from omnisg.eval import evaluate
+
+    def graph(jitter, pred_name):
+        return {
+            "meta": {"modality": "video"},
+            "nodes": [
+                {"id": "n0", "label": "girl",
+                 "grounding": {"type": "video_track", "time_range": [0.0, 8.0],
+                               "track": [{"frame": f, "time": float(f),
+                                          "bbox": [100 + jitter, 80, 60, 160]}
+                                         for f in (0, 2, 4, 6)]}},
+                {"id": "n1", "label": "ball",
+                 "grounding": {"type": "video_track", "time_range": [2.0, 8.0],
+                               "track": [{"frame": f, "time": float(f),
+                                          "bbox": [150 + jitter, 140, 30, 30]}
+                                         for f in (2, 4, 6)]}},
+            ],
+            "edges": [{"id": "e0", "subject": "n0", "predicate": pred_name,
+                       "object": "n1", "time_range": [2.0, 6.0]}],
+        }
+
+    report = evaluate(graph(5, "holding"), graph(0, "holding"), match="exact")
+    # 轻微框抖动：st-IoU 高但 < 1，节点全部对应上
+    assert report["other"]["grounding_evaluated"] == 2
+    assert 0.5 < report["other"]["grounding_mean_iou"] < 1.0
+    assert report["protocols"]["sgdet"]["recall"]["all"] == 1.0
+    assert report["protocols"]["predcls"]["recall"]["all"] == 1.0
+
+    # 完全错开的 track（大幅平移）→ 定位协议不应命中
+    report_bad = evaluate(graph(500, "holding"), graph(0, "holding"), match="exact")
+    assert report_bad["protocols"]["sgdet"]["recall"]["all"] == 0.0
+    assert report_bad["protocols"]["phrase"]["recall"]["all"] == 1.0  # 标签级仍命中
