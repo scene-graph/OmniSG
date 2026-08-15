@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="OmniSG mark">
+  <!-- Four arcs = four modalities, one continuous spectrum (indigo → magenta) -->
+  <g fill="none" stroke-width="9" stroke-linecap="round">
+    <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="#3D4DB7"/>
+    <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="#6650D8"/>
+    <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="#9153D1"/>
+    <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="#BC55B4"/>
+  </g>
+  <!-- Minimal scene graph at the core -->
+  <g stroke="#1B1D24" stroke-width="3" opacity=".85">
+    <line x1="60" y1="43" x2="44" y2="73"/>
+    <line x1="60" y1="43" x2="77" y2="69"/>
+    <line x1="44" y1="73" x2="77" y2="69"/>
+  </g>
+  <g fill="#1B1D24">
+    <circle cx="60" cy="43" r="6"/>
+    <circle cx="44" cy="73" r="6"/>
+    <circle cx="77" cy="69" r="6"/>
+  </g>
+</svg>

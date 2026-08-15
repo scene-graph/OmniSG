@@ -1,0 +1,10 @@
+name: text_default
+steps:
+  - id: parse      # LLM 结构化解析：实体 + 关系 + 原文 mention
+    op: llm_parse
+  - id: ground     # mention → 字符 span 对齐（含共指多 span、name/label 兜底匹配）
+    op: span_align
+    depends_on: [parse]
+  - id: verify     # span 有效性校验 + grounding 来源报告
+    op: span_verify
+    depends_on: [ground]

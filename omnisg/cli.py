@@ -1,0 +1,175 @@
+"""OmniSG command line: omnisg parse | serve | models."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="omnisg", description="Omni-modal Scene Graph platform")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_parse = sub.add_parser("parse", help="parse input into a scene graph JSON")
+    p_parse.add_argument("input", help="text file path, media file path, or raw text")
+    p_parse.add_argument("-o", "--output", default=None, help="output JSON path (default: stdout)")
+    p_parse.add_argument("--model", default=None, help="model name from configs/models.yaml")
+    p_parse.add_argument("--config", default=None,
+                         help="config yaml path (default: configs/config.yaml if present)")
+    p_parse.add_argument("--modality", default=None,
+                         choices=["text", "image", "video", "pointcloud", "rgbd"])
+
+    p_eval = sub.add_parser("eval", help="evaluate prediction against ground truth")
+    p_eval.add_argument("pred", help="prediction SceneGraph JSON（或 JSON 数组）")
+    p_eval.add_argument("gt", nargs="?", default=None,
+                        help="ground-truth JSON（自定义模式必填；--dataset 模式免传）")
+    p_eval.add_argument("--dataset", default=None,
+                        help="内置数据集名（vg150/psg/gqa，GT 由平台提供；待接入）")
+    p_eval.add_argument("--protocols", default="all",
+                        help="任务形式，逗号分隔：phrase,sgdet,sgcls,predcls（默认全部）")
+    p_eval.add_argument("--triplet-metrics", default="all",
+                        help="三元组指标：recall,ng_recall,mean_recall,topk_accuracy（默认全部）")
+    p_eval.add_argument("--other-metrics", default="all",
+                        help="其他指标：predicate,nodes,grounding（默认全部）")
+    p_eval.add_argument("--match", default="synset",
+                        choices=["closed", "exact", "synset", "soft"])
+    p_eval.add_argument("--iou", type=float, default=0.5, help="定位协议的 IoU 阈值")
+    p_eval.add_argument("--ks", default="20,50,100",
+                        help="Recall@K 的 K 值，逗号分隔（另附 @all）")
+    p_eval.add_argument("--vocab", default=None,
+                        help='closed-vocab 词表 json：{"labels": [...], "predicates": [...]}')
+    p_eval.add_argument("--report", default=None, help="报告输出路径（.json/.md/.csv 按后缀）")
+
+    p_serve = sub.add_parser("serve", help="launch the web demo")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8230)
+
+    p_models = sub.add_parser("models", help="list models / download local weights")
+    p_models.add_argument("action", nargs="?", choices=["download"], default=None)
+    p_models.add_argument("names", nargs="*", help="weights to download: sam3 (default: all)")
+
+    p_cfg = sub.add_parser("config", help="configure model keys/endpoints "
+                                          "(writes configs/models.local.yaml)")
+    p_cfg.add_argument("model", nargs="?", help="model name; omit to show all")
+    p_cfg.add_argument("--key", default=None, help="set API key for the model")
+    p_cfg.add_argument("--base-url", default=None,
+                       help="set endpoint base_url (e.g. a proxy or local vLLM server)")
+    p_cfg.add_argument("--test", action="store_true", help="test connectivity")
+
+    args = ap.parse_args(argv)
+
+    if args.cmd == "parse":
+        from omnisg import parse
+
+        graph = parse(args.input, model=args.model, modality=args.modality,
+                      config=args.config)
+        if args.output:
+            graph.to_json(args.output)
+            print(f"wrote {args.output}  ({len(graph.nodes)} nodes, {len(graph.edges)} edges)")
+        else:
+            print(graph.to_json())
+        return 0
+
+    if args.cmd == "eval":
+        from omnisg.eval import evaluate, report_to_csv, report_to_markdown
+
+        if args.dataset:
+            print(f"内置数据集模式（{args.dataset}）尚未接入 GT 打包，"
+                  f"当前请使用自定义模式：omnisg eval pred.json gt.json")
+            return 1
+        if not args.gt:
+            print("自定义模式需要同时提供 pred 与 gt 文件")
+            return 1
+        def _split(v):
+            return "all" if v == "all" else v.split(",")
+
+        report = evaluate(args.pred, args.gt,
+                          protocols=_split(args.protocols),
+                          triplet_metrics=_split(args.triplet_metrics),
+                          other_metrics=_split(args.other_metrics),
+                          match=args.match, iou_threshold=args.iou,
+                          ks=[int(v) for v in args.ks.split(",")],
+                          vocab=args.vocab)
+        if args.report:
+            out = args.report
+            if out.endswith(".md"):
+                content = report_to_markdown(report)
+            elif out.endswith(".csv"):
+                content = report_to_csv(report)
+            else:
+                content = json.dumps(report, indent=2, ensure_ascii=False)
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(content)
+            print(f"wrote {out}")
+        print(report_to_markdown(report))
+        return 0
+
+    if args.cmd == "serve":
+        import uvicorn
+
+        print(f"OmniSG web demo → http://{args.host}:{args.port}")
+        uvicorn.run("omnisg.server.app:app", host=args.host, port=args.port, log_level="info")
+        return 0
+
+    if args.cmd == "models":
+        if args.action == "download":
+            from huggingface_hub import snapshot_download
+
+            from omnisg.llm.client import _load_dotenv
+
+            _load_dotenv()  # gated 仓库需要 .env 里的 HF_TOKEN
+
+            repos = {
+                "sam3": ("facebook/sam3", "checkpoints/sam3"),
+                "sam2": ("facebook/sam2.1-hiera-large", "checkpoints/sam2"),
+            }
+            targets = args.names or list(repos)
+            for name in targets:
+                if name not in repos:
+                    print(f"未知权重 {name!r}（可选：{', '.join(repos)}）")
+                    return 1
+                repo, local_dir = repos[name]
+                print(f"downloading {repo} → {local_dir}/ …")
+                try:
+                    path = snapshot_download(repo, local_dir=local_dir)
+                except Exception as exc:
+                    msg = str(exc)
+                    if "awaiting a review" in msg:
+                        print(f"✗ {repo} 的访问申请仍在等待仓库作者审核。"
+                              f"请留意 HF 通知/邮件，批准后重跑本命令。")
+                    elif "gated" in msg.lower() or "401" in msg:
+                        print(f"✗ 无法访问受限仓库 {repo}：请先在模型页同意许可，"
+                              f"并确认 .env 中 HF_TOKEN 有效。")
+                    else:
+                        print(f"✗ 下载失败：{msg[:300]}")
+                    return 1
+                print(f"  → {path}")
+            return 0
+        from omnisg.llm import list_models
+
+        print(json.dumps(list_models(), indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "config":
+        from omnisg.llm import LLMClient, load_registry, model_status, resolve_model, save_override
+
+        if not args.model:
+            rows = [model_status(m) for m in load_registry()["models"]]
+            print(json.dumps(rows, indent=2, ensure_ascii=False))
+            return 0
+        if args.key or args.base_url:
+            save_override(args.model, api_key=args.key, base_url=args.base_url)
+            print(f"saved → configs/models.local.yaml")
+        status = model_status(resolve_model(args.model))
+        print(json.dumps(status, indent=2, ensure_ascii=False))
+        if args.test:
+            result = LLMClient(resolve_model(args.model)).ping()
+            print(("✓ " if result["ok"] else "✗ ") + result["message"])
+            return 0 if result["ok"] else 1
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

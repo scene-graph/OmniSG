@@ -1,0 +1,13 @@
+name: image_default
+steps:
+  - id: triplets   # VLM 开放词表生成 objects + relations
+    op: vlm_triplet
+  - id: dedup      # 规则去冗余：同义归一化 / 重复合并 / 逆关系去重
+    op: rel_dedup
+    depends_on: [triplets]
+  - id: ground     # M2 阶段A：VLM bbox；阶段B 换 sam3_cascade 出精细 mask
+    op: vlm_box_ground
+    depends_on: [dedup]
+  - id: refine     # 视觉精化：基于 grounding 重审关系（去笼统化）+ 细粒度命名 raw_label
+    op: rel_refine
+    depends_on: [ground]

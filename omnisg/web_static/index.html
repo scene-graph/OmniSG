@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniSG</title>
+<link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <svg class="mark" width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+      <g fill="none" stroke-width="11" stroke-linecap="round">
+        <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="var(--sp1)"/>
+        <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="var(--sp2)"/>
+        <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="var(--sp3)"/>
+        <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="var(--sp4)"/>
+      </g>
+      <g stroke="currentColor" stroke-width="4">
+        <line x1="60" y1="43" x2="44" y2="73"/><line x1="60" y1="43" x2="77" y2="69"/><line x1="44" y1="73" x2="77" y2="69"/>
+      </g>
+      <g fill="currentColor">
+        <circle cx="60" cy="43" r="8"/><circle cx="44" cy="73" r="8"/><circle cx="77" cy="69" r="8"/>
+      </g>
+    </svg>
+    <div class="brand-text">
+      <div class="wordmark">Omni<span class="sg">SG</span></div>
+      <div class="tagline">any modality &rarr; scene graph</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <label class="model-label" for="model">MODEL</label>
+    <select id="model" aria-label="选择模型"></select>
+    <button class="ghost" id="settings-open" aria-label="API 配置">&#9881; API</button>
+    <a class="nav-link" href="eval.html">评测</a>
+    <a class="nav-link" href="api.html">API 文档</a>
+    <span class="badge">TEXT · IMAGE · VIDEO · 3D</span>
+  </div>
+</header>
+
+<!-- API 配置弹层 -->
+<div class="modal hidden" id="settings" role="dialog" aria-modal="true" aria-label="API 配置">
+  <div class="modal-card">
+    <div class="modal-head">
+      <span class="card-title">API 配置</span>
+      <span class="hint">key 与 base_url 保存在本机 <code>configs/models.local.yaml</code>，仅本地生效，保存后立即可用（无需重启）</span>
+      <span class="flex-gap"></span>
+      <button class="ghost" id="settings-close">关闭</button>
+    </div>
+    <div id="settings-list"></div>
+  </div>
+</div>
+
+<main>
+  <!-- 输入：统一入口，按模态切换 -->
+  <section class="card" id="compose">
+    <div class="card-head">
+      <span class="card-title">输入</span>
+      <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="输入模态">
+        <button data-mode="text" class="on" role="tab">文本</button>
+        <button data-mode="image" role="tab">图像</button>
+        <button data-mode="video" role="tab">视频</button>
+        <button data-mode="pointcloud" role="tab">3D</button>
+      </div>
+      <span class="hint" id="mode-hint">粘贴任意描述性文本，OmniSG 会解析出实体、关系与原文定位</span>
+    </div>
+    <div id="panel-text">
+      <textarea id="input" rows="6" spellcheck="false"
+        placeholder="A young girl in a red coat is feeding pigeons near the fountain&hellip;"></textarea>
+    </div>
+    <div id="panel-image" class="hidden">
+      <div class="op-row">
+        <label class="model-label" for="ground-op">GROUNDING</label>
+        <select id="ground-op" aria-label="选择 grounding 算子"></select>
+        <span class="hint">triplet 生成与关系精化用上方 MODEL 选择的 VLM；此处选 grounding 后端</span>
+      </div>
+      <div class="op-row hidden" id="seg-row">
+        <label class="model-label" for="seg-op">3D 分割</label>
+        <select id="seg-op" aria-label="选择 3D 实例分割后端">
+          <option value="auto" selected>auto ·默认（GT 标注 &gt; SAM3 &gt; 几何聚类）</option>
+          <option value="gt">GT 标注（3RScan objectId，上限模式）</option>
+          <option value="sam3">SAM3 多视角概念分割</option>
+          <option value="geometric">几何聚类（无模型）</option>
+        </select>
+        <span class="hint">实例命名与语义关系用上方 MODEL 的 VLM；几何谓词按 3DSSG 定义规则计算</span>
+      </div>
+      <div class="dropzone big" id="dropzone">
+        <span class="dz-hint" id="dz-hint">将图像拖到这里，或
+          <button class="chip" id="pick-file" type="button">选择图像</button>
+        </span>
+        <span class="file-chip hidden" id="file-chip"></span>
+        <input type="file" id="file-input" accept="image/*" hidden>
+      </div>
+    </div>
+    <div class="compose-foot">
+      <div class="samples" id="samples"></div>
+      <button id="run" class="primary">解析 <span class="arrow">&rarr;</span></button>
+    </div>
+  </section>
+
+  <!-- Pipeline 进度 -->
+  <section class="card hidden" id="progress">
+    <div class="card-head">
+      <span class="card-title">Pipeline</span>
+      <span class="hint mono" id="job-label"></span>
+    </div>
+    <ol class="steps" id="steps"></ol>
+    <div class="error hidden" id="error"></div>
+  </section>
+
+  <!-- 结果 -->
+  <section class="hidden" id="result">
+    <div class="result-head">
+      <span class="card-title">Scene Graph</span>
+      <span class="stats mono" id="stats"></span>
+      <span class="flex-gap"></span>
+      <button class="ghost" id="relayout">重新布局</button>
+      <button class="ghost" id="download">下载 JSON</button>
+    </div>
+    <div class="panes">
+      <article class="pane" id="textpane">
+        <div class="pane-label" id="source-label">SOURCE · 原文</div>
+        <div class="pane-body" id="text-view"></div>
+        <div class="pane-body img-body hidden" id="image-view"></div>
+        <div class="pane-body img-body hidden" id="video-view"></div>
+        <div class="pane-body img-body hidden" id="pc-view"></div>
+        <div class="hidden" id="video-lanes">
+          <div class="pane-label">NODES &amp; RELATIONS · 随播放联动</div>
+          <div class="lanes-body"></div>
+        </div>
+        <div id="json-block">
+          <div class="pane-label json-label">
+            <span>JSON · 解析结果</span>
+            <span class="flex-gap"></span>
+            <button class="ghost mini" id="copy-json">复制</button>
+          </div>
+          <pre id="json-view" aria-label="解析结果 JSON"></pre>
+        </div>
+      </article>
+      <article class="pane" id="graphpane">
+        <div class="pane-label graph-label">
+          <span>GRAPH · 场景图</span>
+          <span class="flex-gap"></span>
+          <div class="seg-toggle" id="label-mode" role="group" aria-label="节点命名方式">
+            <button data-mode="label" class="on" title="粗粒度类别名（person, dog…）">label</button>
+            <button data-mode="source" title="详细表达：文本=原文 span；图像=细粒度命名（elderly lady…）">raw</button>
+          </div>
+        </div>
+        <div id="cy"></div>
+        <div class="cy-controls" role="group" aria-label="缩放控制">
+          <button id="zoom-in" title="放大">＋</button>
+          <button id="zoom-out" title="缩小">－</button>
+          <button id="zoom-fit" title="适应视图">⛶</button>
+        </div>
+      </article>
+    </div>
+    <div class="detail hidden" id="detail"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>OmniSG v0.1 · <a class="nav-link" href="eval.html">评测 &rarr;</a> · <a class="nav-link" href="api.html">API / CLI 使用文档 &rarr;</a></span>
+  <span class="mono" id="model-used"></span>
+</footer>
+
+<script src="vendor/cytoscape.min.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

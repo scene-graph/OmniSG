@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniSG · 评测</title>
+<link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <a href="./" style="display:flex;align-items:center;gap:.7rem;text-decoration:none;color:inherit">
+      <svg class="mark" width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+        <g fill="none" stroke-width="11" stroke-linecap="round">
+          <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="var(--sp1)"/>
+          <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="var(--sp2)"/>
+          <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="var(--sp3)"/>
+          <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="var(--sp4)"/>
+        </g>
+        <g stroke="currentColor" stroke-width="4">
+          <line x1="60" y1="43" x2="44" y2="73"/><line x1="60" y1="43" x2="77" y2="69"/><line x1="44" y1="73" x2="77" y2="69"/>
+        </g>
+        <g fill="currentColor">
+          <circle cx="60" cy="43" r="8"/><circle cx="44" cy="73" r="8"/><circle cx="77" cy="69" r="8"/>
+        </g>
+      </svg>
+      <div class="brand-text">
+        <div class="wordmark">Omni<span class="sg">SG</span></div>
+        <div class="tagline">evaluation</div>
+      </div>
+    </a>
+  </div>
+  <div class="top-right">
+    <a class="nav-link" href="./">&larr; 解析</a>
+    <a class="nav-link" href="api.html">API 文档</a>
+    <span class="badge">M3 · EVAL</span>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="eval-setup">
+    <div class="card-head">
+      <span class="card-title">评测输入</span>
+      <span class="hint">上传 gold（GT）与 pred（预测）的 SceneGraph JSON（单图或数组，按下标对齐）；
+        格式与「下载 JSON」导出一致，详见下方 <a href="#doc-format" onclick="document.getElementById('doc-format').open = true">JSON 格式说明</a></span>
+    </div>
+    <div class="eval-files">
+      <div class="eval-file">
+        <div class="pane-label">GOLD · 标注</div>
+        <div class="dropzone" id="dz-gold">
+          <button class="chip" data-target="gold" type="button">选择文件</button>
+          <span class="file-chip mono" id="chip-gold">未选择</span>
+        </div>
+      </div>
+      <div class="eval-file">
+        <div class="pane-label">PRED · 预测</div>
+        <div class="dropzone" id="dz-pred">
+          <button class="chip" data-target="pred" type="button">选择文件</button>
+          <span class="file-chip mono" id="chip-pred">未选择</span>
+        </div>
+      </div>
+      <input type="file" id="file-gold" accept=".json" hidden>
+      <input type="file" id="file-pred" accept=".json" hidden>
+    </div>
+    <!-- 层级 1：任务形式 -->
+    <div class="eval-opts">
+      <div class="opt-group" id="grp-protocols">
+        <span class="model-label">任务形式</span>
+        <label title="经典 SGG 三件套：框和类别都由预测给出，节点按 IoU+类别对应"><input type="checkbox" value="sgdet" checked> SGDet</label>
+        <label title="经典 SGG 三件套：框视为给定，判类别+谓词"><input type="checkbox" value="sgcls" checked> SGCls</label>
+        <label title="经典 SGG 三件套：框和类别视为给定，只判谓词"><input type="checkbox" value="predcls" checked> PredCls</label>
+        <label title="非标准的宽松协议：仅比对三元组标签、无定位约束——文本模态或预测无可靠框时使用"><input type="checkbox" value="phrase" checked> Phrase·仅三元组(无定位)</label>
+      </div>
+    </div>
+    <!-- 层级 2：三元组指标 -->
+    <div class="eval-opts">
+      <div class="opt-group" id="grp-triplet">
+        <span class="model-label">三元组指标</span>
+        <label><input type="checkbox" value="recall" checked> Recall@K</label>
+        <label><input type="checkbox" value="ng_recall" checked> No Graph Constraint Recall@K</label>
+        <label><input type="checkbox" value="mean_recall" checked> Mean Recall@K</label>
+        <label><input type="checkbox" value="topk_accuracy" checked> Top@K Accuracy</label>
+        <span class="model-label">K</span>
+        <input type="text" id="ks-input" value="20, 50, 100" title="逗号分隔的 K 值，另附 @all"
+               style="width:8rem;font-family:var(--font-mono);font-size:.76rem;
+                      border:1px solid var(--line);border-radius:6px;padding:.3rem .5rem;
+                      background:var(--card);color:var(--ink)">
+      </div>
+    </div>
+    <!-- 层级 3：其他指标 -->
+    <div class="eval-opts">
+      <div class="opt-group" id="grp-other">
+        <span class="model-label">其他指标</span>
+        <label><input type="checkbox" value="predicate" checked> Predicate</label>
+        <label><input type="checkbox" value="nodes" checked> Nodes</label>
+        <label><input type="checkbox" value="grounding" checked> Grounding</label>
+      </div>
+    </div>
+    <!-- 匹配标准：独立于指标层级 -->
+    <div class="eval-opts">
+      <div class="opt-group">
+        <span class="model-label">MATCH</span>
+        <select id="match-mode">
+          <option value="synset" selected>synset ·同义/上位词</option>
+          <option value="exact">exact ·宽松相等</option>
+          <option value="closed">closed ·严格相等</option>
+          <option value="soft">soft ·embedding</option>
+        </select>
+        <span class="model-label">IOU 阈值</span>
+        <input type="number" id="iou-thr" value="0.5" min="0.1" max="0.95" step="0.05"
+               style="width:4.5rem;font-family:var(--font-mono);font-size:.76rem;
+                      border:1px solid var(--line);border-radius:6px;padding:.3rem .4rem;
+                      background:var(--card);color:var(--ink)">
+        <span class="model-label">VOCAB</span>
+        <button class="chip" id="pick-vocab" type="button">词表(可选)</button>
+        <span class="hint mono" id="chip-vocab"></span>
+        <input type="file" id="file-vocab" accept=".json" hidden>
+      </div>
+      <span class="flex-gap"></span>
+      <button class="chip" id="load-demo">载入示例数据</button>
+      <button class="primary" id="run-eval">评测 <span class="arrow">&rarr;</span></button>
+    </div>
+    <div class="error hidden" id="eval-error"></div>
+  </section>
+
+  <section class="hidden" id="eval-result">
+    <div class="result-head">
+      <span class="card-title">评测报告</span>
+      <span class="stats mono" id="eval-config"></span>
+      <span class="flex-gap"></span>
+      <button class="ghost" id="dl-json">下载 JSON</button>
+      <button class="ghost" id="dl-csv">下载 CSV</button>
+    </div>
+    <div id="protocol-tables" class="proto-grid"></div>
+    <article class="pane" id="other-pane" style="margin-top:1rem">
+      <div class="pane-label">OTHER · 其他指标</div>
+      <div class="pane-body"><table class="rtable" id="tbl-other"></table></div>
+    </article>
+  </section>
+
+  <!-- ============ 文档：JSON 格式 ============ -->
+  <section class="card">
+    <details id="doc-format">
+      <summary class="card-title">JSON 格式说明 — 上传什么样的 gold / pred 文件</summary>
+      <div class="doc-body">
+        <p>gold 与 pred 使用<strong>同一种格式</strong>：OmniSG 统一 SceneGraph JSON——即解析结果页「下载 JSON」导出的格式。
+        单样本传一个对象；<strong>多样本传 JSON 数组</strong>，gold 与 pred 按下标一一对应（长度必须一致）。</p>
+        <pre class="doc-code">{
+  "meta": { "modality": "image" },          // text | image（其余 meta 字段可省略）
+  "nodes": [
+    {
+      "id": "n0",                           // 图内唯一，edges 用它引用
+      "label": "girl",                      // 粗粒度类别（开放词表，小写）
+      "raw_label": "little girl in red",    // 可选：细粒度名（也参与标签匹配）
+      "attributes": ["young"],              // 可选
+      "confidence": 0.95,                   // 可选，默认 1.0
+      "grounding": {                        // 可选；缺失 = 该节点不参与 grounding 指标
+        // 图像：
+        "type": "image_region",
+        "bbox": [x, y, w, h],               // 像素，左上角 + 宽高
+        "mask_rle": "600x800:kjU7..."       // 可选；有则优先用 mask 算 IoU
+        // 文本改为：
+        // "type": "text_span",
+        // "spans": [{"start": 2, "end": 12}]  // 字符区间，可多段（共指）
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "subject": "n0",                      // 节点 id
+      "predicate": "holding",               // 谓词（开放词表，小写）
+      "object": "n1",
+      "confidence": 0.9                     // 可选；Recall@K 按它降序排序
+    }
+  ]
+}</pre>
+        <p class="hint">最小可用：meta.modality + nodes(id, label) + edges(id, subject, predicate, object)。
+        confidence 缺省按 1.0 处理（Recall@K 的排序将不可区分，建议 pred 提供真实分数）。
+        样例下载：<a href="api/eval/demo/gold" download="gold.json">gold.json</a> ·
+        <a href="api/eval/demo/pred" download="pred.json">pred.json</a>；
+        数据集转换示例见 <code>omnisg/eval/converters/gqa.py</code>（GQA → 统一格式）。</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============ 文档：指标说明 ============ -->
+  <section class="card">
+    <details id="doc-metrics">
+      <summary class="card-title">指标说明 — 每个 metric 怎么算</summary>
+      <div class="doc-body">
+        <p><strong>评测协议（PROTOCOL）</strong>——决定"预测三元组怎样才算命中 GT"，对照经典 SGG 协议：</p>
+        <table class="rtable">
+          <tr><th>协议</th><th>节点对应方式</th><th>命中条件</th></tr>
+          <tr><td class="mono">SGDet</td><td>grounding IoU ≥ 阈值 <strong>且</strong> label 匹配（贪心一对一）</td><td>两端节点对应 + 两端类别正确 + 谓词正确——全检测协议</td></tr>
+          <tr><td class="mono">SGCls</td><td>grounding IoU ≥ 阈值（仅定位，框视为给定）</td><td>两端节点对应 + 两端类别正确 + 谓词正确</td></tr>
+          <tr><td class="mono">PredCls</td><td>同 SGCls</td><td>两端节点对应 + 谓词正确（类别视为给定，不判）</td></tr>
+          <tr><td class="mono">Phrase</td><td>无定位约束</td><td><strong>非标准的宽松协议</strong>，与上面三件套不在同一语义层级：仅比对 (subject, predicate, object) 三项标签。适用于文本模态或预测无可靠框的开放词表 demo；多同名实例会混淆，数字不可与三件套直接对比</td></tr>
+        </table>
+        <p class="hint">SGCls / PredCls 的正确用法：pred 文件的节点应携带与 GT 相同（或极接近）的 grounding——即"给定 GT 框"的设定；文本模态用 span IoU 同理。三种定位协议都消除了 phrase 模式的同名实例混淆。</p>
+        <p><strong>标签匹配（MATCH）</strong>：开放词表下 pred "man" vs GT "person" 不应算错；closed-vocab 基准则要求严格一致。四档模式：</p>
+        <ul>
+          <li><code>closed</code>：严格字符串相等（仅小写/空格规整，无单复数/同义宽容）——closed-vocab 协议用，配合 VOCAB 词表文件可输出 <code>oov_label_rate / oov_predicate_rate</code>（预测超出词表的比例）；词表格式 <code>{"labels": [...], "predicates": [...]}</code>；</li>
+          <li><code>exact</code>：规整化 + 朴素单复数后字符串相等；</li>
+          <li><code>synset</code>（默认）：WordNet 同义集重叠，或一方是另一方 <em>2 跳内的上位词</em>（man→adult→person ✓）。方向性判断，cat/dog 这类共享上位的兄弟词不会误配；语料不可用时自动降级 exact 并在报告标注；</li>
+          <li><code>soft</code>：sentence embedding 余弦相似度 ≥ 0.9（需安装 sentence-transformers）。</li>
+        </ul>
+        <table class="rtable">
+          <tr><th>指标</th><th>计算方式</th></tr>
+          <tr><td class="mono">Recall@K</td>
+              <td>三元组化为 (subject_label, predicate, object_label)，预测按 confidence 降序取前 K，与 GT 做<strong>一对一贪心匹配</strong>（三项均需通过标签匹配）。R@K = 命中的 GT 数 / GT 总数；多样本 micro 聚合（先加总再除）。R@all 为不截断版本。</td></tr>
+          <tr><td class="mono">mean Recall</td>
+              <td>GT 三元组按谓词分组，各谓词分别算 recall（按全部预测计），再<strong>宏平均</strong>——反映长尾谓词表现（对照 Tang et al. 的 mR@K 动机）。</td></tr>
+          <tr><td class="mono">predicate accuracy</td>
+              <td>先只按 subject+object 标签配对（贪心一对一，不看谓词），配对成功的 pair 中谓词判对的比例——类似 PredCls 的"给定对象对，谓词是否正确"，但开放词表。混淆矩阵：行 = GT 谓词、列 = 预测谓词，基于同一批配对。</td></tr>
+          <tr><td class="mono">node P / R / F1</td>
+              <td>节点贪心配对：label（或 raw_label）通过标签匹配即候选，多候选取 grounding IoU 最高者。P = 配对数/预测节点数，R = 配对数/GT 节点数，F1 调和平均。</td></tr>
+          <tr><td class="mono">grounding mean IoU / acc@0.5</td>
+              <td>在已配对节点上计算：图像双方都有 mask 时用 <strong>mask IoU</strong>，否则 bbox IoU；文本为字符集合 IoU（多 span 取并集）。mean IoU 为均值，acc@0.5 为 IoU≥0.5 的比例。任一方无 grounding 的配对不参与（分母为 grounding_evaluated）。</td></tr>
+        </table>
+        <p class="hint">与经典 SGG 协议（<a href="https://github.com/KaihuaTang/Scene-Graph-Benchmark.pytorch/blob/master/METRICS.md" target="_blank" rel="noopener">Scene-Graph-Benchmark METRICS.md</a>）的对应：
+        选 <code>SGDet/SGCls/PredCls</code> + <code>closed</code> 匹配 + 词表文件 ≈ 其 closed-vocab 基准协议（差异：我们的对应用贪心而非匈牙利匹配，无 graph-constraint 逐对 top-1 限制）；
+        选 <code>phrase</code> + <code>synset/soft</code> = 开放词表 demo 协议。复现文献数字时请注明协议组合（报告 config 中已记录）。</p>
+      </div>
+    </details>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>OmniSG v0.1 · M3 evaluation · <a class="nav-link" href="api.html">API / CLI 使用文档 &rarr;</a></span>
+  <span class="mono">同一实现驱动 Web 与 CLI（omnisg eval）</span>
+</footer>
+
+<script src="eval.js"></script>
+</body>
+</html>

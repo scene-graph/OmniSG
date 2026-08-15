@@ -1,0 +1,18 @@
+{
+  "meta": {"schema_version": "0.1", "modality": "text", "pipeline": [], "model": "human"},
+  "nodes": [
+    {"id": "n0", "label": "girl", "attributes": ["young"],
+     "grounding": {"type": "text_span", "spans": [{"start": 2, "end": 12}]}},
+    {"id": "n1", "label": "pigeon", "attributes": [],
+     "grounding": {"type": "text_span", "spans": [{"start": 24, "end": 31}]}},
+    {"id": "n2", "label": "fountain", "attributes": [],
+     "grounding": {"type": "text_span", "spans": [{"start": 41, "end": 49}]}},
+    {"id": "n3", "label": "dog", "attributes": [],
+     "grounding": {"type": "text_span", "spans": [{"start": 61, "end": 64}]}}
+  ],
+  "edges": [
+    {"id": "e0", "subject": "n0", "predicate": "feeding", "object": "n1"},
+    {"id": "e1", "subject": "n0", "predicate": "next to", "object": "n2"},
+    {"id": "e2", "subject": "n3", "predicate": "waiting beside", "object": "n0"}
+  ]
+}

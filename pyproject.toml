@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omnisg"
+version = "0.1.0"
+description = "OmniSG — omni-modal scene graph parsing platform"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "pydantic>=2",
+  "pyyaml",
+  "httpx",
+  "fastapi",
+  "uvicorn[standard]",
+  "python-multipart",
+  "pillow",
+  "nltk",
+  "numpy",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+# M2 阶段B：本地 SAM3 分割（transformers 集成，Mac MPS / CUDA / CPU）
+image = ["torch>=2.7", "torchvision", "transformers>=5.0", "accelerate", "huggingface_hub", "numpy"]
+# M4：视频（帧提取）；本地分割复用 [image]
+video = ["opencv-python-headless"]
+# M5 路线A：点云（读取 + numpy 渲染 + 几何）；SAM3 分割复用 [image]
+pointcloud = ["plyfile", "scipy"]
+# 后续里程碑: rgbd = [...], all = [...]
+
+[project.scripts]
+omnisg = "omnisg.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["omnisg*"]
+
+[tool.setuptools.package-data]
+omnisg = ["pipelines/*.yaml", "web_static/**/*", "resources/*.txt"]

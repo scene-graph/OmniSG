@@ -1,0 +1,17 @@
+{
+  "meta": {"schema_version": "0.1", "modality": "text", "pipeline": [], "model": "demo"},
+  "nodes": [
+    {"id": "n0", "label": "woman", "attributes": ["young"],
+     "grounding": {"type": "text_span", "spans": [{"start": 2, "end": 12}]}},
+    {"id": "n1", "label": "pigeons", "attributes": [],
+     "grounding": {"type": "text_span", "spans": [{"start": 24, "end": 31}]}},
+    {"id": "n2", "label": "fountain", "attributes": [],
+     "grounding": {"type": "text_span", "spans": [{"start": 44, "end": 49}]}},
+    {"id": "n3", "label": "bench", "attributes": []}
+  ],
+  "edges": [
+    {"id": "e0", "subject": "n0", "predicate": "feeding", "object": "n1", "confidence": 0.95},
+    {"id": "e1", "subject": "n0", "predicate": "standing near", "object": "n2", "confidence": 0.8},
+    {"id": "e2", "subject": "n0", "predicate": "sitting on", "object": "n3", "confidence": 0.6}
+  ]
+}

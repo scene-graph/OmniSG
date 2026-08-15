@@ -1,0 +1,53 @@
+# OmniSG 全局配置（SDK / CLI / Web 服务启动时自动加载本文件；
+# 也可用 parse(config=...) / omnisg parse --config 指定其他文件）
+
+# 图像 grounding 调用模式：
+#   false（默认）= 逐实体独立定位，每个实体一次 VLM 调用，精度高（4 线程并行）
+#   true         = 一次调用返回全部实体的框，省 API 费用，但实体间易串框
+grounding_batch: false
+
+# 图像关系精化（rel_refine）调用模式：
+#   false（默认）= 逐 pair 精读：每条关系裁剪两实体联合区域放大审视，一边一次调用（并行）
+#   true         = 整图 + 全部关系一次调用，省 API 费用，精度略降
+refine_batch: false
+
+# 按模态、按步骤替换算子（步骤 id 见 omnisg/pipelines/*.yaml）。
+# 图像 ground 算子三选一：
+#   vlm_box_ground  仅 VLM bbox（无本地模型，阶段A 默认）
+#   sam2_box_ground VLM 框提示 + SAM2.1 精细 mask（需 omnisg models download sam2）
+#   sam3_cascade    SAM3 text-prompt 概念分割（需 facebook/sam3 访问获批）
+operators:
+  image:
+    ground: sam3_cascade
+
+sam2:
+  device: auto           # auto = cuda > mps > cpu
+  checkpoint_dir: checkpoints/sam2
+
+# 视频 pipeline（逐帧 SG → SAM2 稠密传播 track → 时序聚合）
+video:
+  max_frames: 8          # 关键帧数上限
+  sampling: adaptive     # adaptive = 画面变化等分位采样；uniform = 等距
+  gap_tolerance: 1       # 关系缺口容忍（关键帧数）：谓词中断 ≤N 帧视为连续
+  propagate_stride: 1    # SAM2 传播抽帧步长；长视频/高分辨率会按内存预算自动加大
+  mask_stride: 1         # 每 N 个传播帧存一张 mask（bbox 每帧都存），控制 JSON 体积
+  # no_propagation: true # 关闭 SAM2 稠密传播（仅关键帧稀疏 track）
+
+# 3D 点云 pipeline（M5 路线A：多视角渲染 + 实例分割 + 几何谓词）
+pointcloud:
+  seg: auto              # auto = GT 标注 > SAM3 多视角 > 几何聚类；可强制 gt/sam3/geometric
+  max_points: 400000     # 降采样上限（确定性抽样；超限时丢弃三角面）
+  densify_points: 250000 # 带面 mesh 的表面加密采样目标（虚拟视角渲染更实）
+  ring_views: 8          # 环绕视角数（高仰角）
+  top_views: 1           # 俯视视角数
+  render_size: 768       # 渲染分辨率
+  label_votes: 3         # 每实例命名投票的视角数
+  close_by_dist: 0.5     # close by 判定距离（米）
+  comparatives: true     # 支撑同胞间的 bigger/higher/方位谓词
+  semantic_relations: true  # 接触关系交给 VLM 语义精化（lying on / hanging on…）
+
+# SAM3 本地推理设置（仅 ground: sam3_cascade 时生效）
+sam3:
+  score_threshold: 0.5   # 实例质检阈值，低于该分数的 mask 丢弃
+  device: auto           # auto = cuda > mps > cpu；可强制 mps / cpu
+  checkpoint_dir: checkpoints/sam3   # 权重目录（omnisg models download sam3 落盘处）

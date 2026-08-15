@@ -1,0 +1,31 @@
+# ---- secrets：明文 key，绝不提交 ----
+.env
+configs/models.local.yaml
+
+# ---- runtime 产物 ----
+results/
+checkpoints/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.DS_Store
+nohup.out
+
+# 解析过程落盘的中间产物（关键帧、渲染视角、viewer 二进制等）
+*_omnisg/
+keyframes/
+
+# ---- 数据集与示例数据（许可不允许再分发，见 README 获取指引）----
+# 3RScan/3DSSG：学术协议数据，需自行申请下载
+examples/3D/
+# VidOR 风格示例视频
+examples/videos/
+# COCO 来源示例图像
+examples/images/
+# GQA 及其派生采样
+datasets/
+examples/eval/gqa_gt.json
+examples/eval/gqa_pred.json

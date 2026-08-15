@@ -1,0 +1,31 @@
+# OmniSG 模型注册表（OmniSG-Design.md §3.4）
+# 加模型 = 加一条记录。api_key 支持 ${ENV_VAR} 展开。
+# 默认 mock（离线可跑，用于开发/体验）；接入真实模型后把 default 改掉即可。
+
+models:
+  - name: gpt-4o
+    provider: openai
+    model_id: gpt-4o
+    api_key: ${OPENAI_API_KEY}
+    capabilities: [text, vision]
+
+  - name: qwen2.5-vl-72b
+    provider: openai_compat
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    model_id: qwen2.5-vl-72b-instruct
+    api_key: ${DASHSCOPE_API_KEY}
+    capabilities: [text, vision]
+
+  # 本地模型示例：lmdeploy / vllm 起 OpenAI-compatible 服务后在此登记
+  # - name: internvl-local
+  #   provider: openai_compat
+  #   base_url: http://localhost:23333/v1
+  #   model_id: internvl3-8b
+  #   capabilities: [text, vision]
+
+  - name: mock
+    provider: mock
+    model_id: mock
+    capabilities: [text, vision]
+
+default: mock

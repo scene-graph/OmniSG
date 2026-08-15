@@ -1,0 +1,491 @@
+"""Model registry + unified chat client (OmniSG-Design.md §3.4).
+
+Nearly every target service (OpenAI, DashScope, vLLM/LMDeploy/SGLang local
+deployments, third-party proxies) speaks the OpenAI chat-completions protocol,
+so one HTTP client covers them all. `mock` is an offline provider for
+development and tests.
+
+Config sources, later wins:
+  configs/models.yaml (registry) → env vars via ${VAR} (.env auto-loaded)
+  → configs/models.local.yaml (per-model overrides written by the web
+    settings UI / `omnisg config`; holds literal keys, keep it out of git)
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+from pathlib import Path
+from typing import Optional
+
+import httpx
+import yaml
+
+_ENV_VAR = re.compile(r"\$\{([A-Z0-9_]+)\}")
+
+LOCAL_OVERRIDES_PATH = "configs/models.local.yaml"
+
+DEFAULT_REGISTRY = {
+    "models": [
+        {"name": "gpt-4o", "provider": "openai", "model_id": "gpt-4o",
+         "api_key": "${OPENAI_API_KEY}", "capabilities": ["text", "vision"]},
+        {"name": "mock", "provider": "mock", "model_id": "mock",
+         "capabilities": ["text", "vision"]},
+    ],
+    "default": "mock",
+}
+
+_PROVIDER_BASE_URLS = {"openai": "https://api.openai.com/v1"}
+
+
+def _expand_env(value: Optional[str]) -> Optional[str]:
+    if not isinstance(value, str):
+        return value
+    return _ENV_VAR.sub(lambda m: os.environ.get(m.group(1), ""), value)
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    """Minimal .env loader (no dependency): KEY=VALUE lines, env vars win."""
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+def _load_overrides() -> dict:
+    p = Path(LOCAL_OVERRIDES_PATH)
+    if not p.exists():
+        return {}
+    return (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("overrides", {})
+
+
+def save_override(name: str, api_key: Optional[str] = None,
+                  base_url: Optional[str] = None) -> None:
+    """Persist a per-model override (web settings UI / CLI). Empty values ignored."""
+    p = Path(LOCAL_OVERRIDES_PATH)
+    data = {}
+    if p.exists():
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    overrides = data.setdefault("overrides", {})
+    entry = overrides.setdefault(name, {})
+    if api_key:
+        entry["api_key"] = api_key.strip()
+    if base_url:
+        entry["base_url"] = base_url.strip().rstrip("/")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    header = "# 本地模型配置覆盖（由网页设置界面 / omnisg config 写入）。含明文 key，勿提交 git。\n"
+    p.write_text(header + yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+
+def load_registry(path: Optional[str] = None) -> dict:
+    """Search order: explicit path > $OMNISG_MODELS > ./configs/models.yaml > built-in.
+    Local overrides (models.local.yaml) are merged on top, per model name."""
+    _load_dotenv()  # pick up API keys from ./.env before expanding ${...}
+    registry = None
+    for cand in [path, os.environ.get("OMNISG_MODELS"), "configs/models.yaml"]:
+        if cand and Path(cand).exists():
+            registry = yaml.safe_load(Path(cand).read_text(encoding="utf-8"))
+            break
+    registry = copy.deepcopy(registry or DEFAULT_REGISTRY)
+    overrides = _load_overrides()
+    for m in registry["models"]:
+        for k, v in (overrides.get(m["name"]) or {}).items():
+            if v:
+                m[k] = v
+    return registry
+
+
+def list_models(registry: Optional[dict] = None) -> list[dict]:
+    registry = registry or load_registry()
+    return [
+        {"name": m["name"], "capabilities": m.get("capabilities", ["text"]),
+         "default": m["name"] == registry.get("default")}
+        for m in registry["models"]
+    ]
+
+
+def resolve_model(name: Optional[str] = None, registry: Optional[dict] = None) -> dict:
+    registry = registry or load_registry()
+    name = name or registry.get("default") or registry["models"][0]["name"]
+    for m in registry["models"]:
+        if m["name"] == name:
+            return m
+    raise KeyError(f"model {name!r} not in registry (available: "
+                   f"{[m['name'] for m in registry['models']]})")
+
+
+def mask_key(key: str) -> str:
+    if not key:
+        return ""
+    if len(key) <= 10:
+        return key[:2] + "…"
+    return f"{key[:6]}…{key[-4:]}"
+
+
+def model_status(entry: dict) -> dict:
+    """Effective config for the settings UI — never returns the full key."""
+    template = entry.get("api_key")
+    key = _expand_env(template) or ""
+    env_vars = _ENV_VAR.findall(template) if template else []
+    return {
+        "name": entry["name"],
+        "provider": entry["provider"],
+        "model_id": entry.get("model_id"),
+        "base_url": _expand_env(entry.get("base_url"))
+                    or _PROVIDER_BASE_URLS.get(entry["provider"], ""),
+        "capabilities": entry.get("capabilities", ["text"]),
+        "key_required": entry["provider"] != "mock",
+        "key_set": bool(key) or entry["provider"] == "mock",
+        "key_preview": mask_key(key),
+        "key_env": env_vars[0] if env_vars else None,
+    }
+
+
+class LLMClient:
+    def __init__(self, model_entry: dict, timeout: float = 120.0):
+        self.entry = model_entry
+        self.timeout = timeout
+
+    # -- shared endpoint resolution -------------------------------------
+    def _endpoint(self) -> tuple[str, dict]:
+        base_url = _expand_env(self.entry.get("base_url")) or _PROVIDER_BASE_URLS.get(
+            self.entry["provider"]
+        )
+        if not base_url:
+            raise ValueError(f"model {self.entry['name']!r}: no base_url and unknown "
+                             f"provider {self.entry['provider']!r}")
+        key_template = self.entry.get("api_key")
+        api_key = _expand_env(key_template) or ""
+        if key_template and not api_key:
+            env_vars = _ENV_VAR.findall(key_template)
+            var = env_vars[0] if env_vars else "API key"
+            raise RuntimeError(
+                f"模型 {self.entry['name']!r} 缺少 API key：环境变量 {var} 未设置。"
+                f"点击页面右上角「⚙ API」配置，或在项目根目录 .env 中写入 {var}=... "
+                f"后重启 omnisg serve；离线体验请选 mock 模型。"
+            )
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        return base_url.rstrip("/"), headers
+
+    def _post_chat(self, payload: dict, timeout: Optional[float] = None) -> httpx.Response:
+        base_url, headers = self._endpoint()
+        resp = httpx.post(f"{base_url}/chat/completions", json=payload,
+                          headers=headers, timeout=timeout or self.timeout)
+        if resp.status_code in (401, 403):
+            hint = ""
+            try:
+                hint = resp.json().get("error", {}).get("message", "")[:200]
+            except Exception:
+                pass
+            raise RuntimeError(
+                f"模型 {self.entry['name']!r} 的 API key 被 {base_url} 拒绝"
+                f"（HTTP {resp.status_code}）。{hint} —— 若你的 key 来自第三方中转服务，"
+                f"请在「⚙ API」设置中把该模型的 base_url 改成中转服务的地址。"
+            )
+        resp.raise_for_status()
+        return resp
+
+    # -- public API ------------------------------------------------------
+    def chat_json(self, system: str, user: str,
+                  images: Optional[list[str]] = None) -> dict:
+        """One chat turn that must return a JSON object.
+
+        `images`: local file paths, sent as base64 data URLs (OpenAI vision
+        format, also spoken by qwen-vl / internvl / minicpm-v endpoints).
+        """
+        if self.entry["provider"] == "mock":
+            return _mock_dispatch(user, images)
+        if images and "vision" not in self.entry.get("capabilities", []):
+            raise RuntimeError(f"模型 {self.entry['name']!r} 不具备 vision 能力，"
+                               f"请在页面右上角切换为支持图像的模型")
+        if images:
+            content: list = [{"type": "text", "text": user}]
+            for path in images:
+                content.append({"type": "image_url",
+                                "image_url": {"url": _image_data_url(path)}})
+        else:
+            content = user
+        payload = {
+            "model": self.entry["model_id"],
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": content},
+            ],
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+        }
+        resp = self._post_chat(payload)
+        text = resp.json()["choices"][0]["message"]["content"]
+        return _parse_json_content(text)
+
+    def ping(self) -> dict:
+        """Cheap connectivity check for the settings UI. Returns {ok, message}."""
+        if self.entry["provider"] == "mock":
+            return {"ok": True, "message": "mock 模型无需配置"}
+        try:
+            self._post_chat({
+                "model": self.entry["model_id"],
+                "messages": [{"role": "user", "content": "ping"}],
+                "max_tokens": 1,
+            }, timeout=20.0)
+            return {"ok": True, "message": "连接成功"}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)[:400]}
+
+
+_IMAGE_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+               ".webp": "image/webp", ".bmp": "image/bmp"}
+
+
+def _image_data_url(path: str) -> str:
+    import base64
+
+    ext = Path(path).suffix.lower()
+    mime = _IMAGE_MIME.get(ext, "image/png")
+    data = base64.b64encode(Path(path).read_bytes()).decode()
+    return f"data:{mime};base64,{data}"
+
+
+def _parse_json_content(content: str) -> dict:
+    """Tolerate models that wrap JSON in markdown fences despite json mode."""
+    content = content.strip()
+    if content.startswith("```"):
+        content = re.sub(r"^```[a-zA-Z]*\n?|```$", "", content).strip()
+    return json.loads(content)
+
+
+# ---------------------------------------------------------------- mock provider
+
+
+def _mock_dispatch(user_prompt: str, images: Optional[list[str]]) -> dict:
+    if images:
+        if "refine this relation" in user_prompt.lower():
+            return _mock_refine_pair(user_prompt)
+        if "draft scene graph" in user_prompt.lower():
+            return _mock_refine(user_prompt)
+        if "single video frame" in user_prompt.lower():
+            return _mock_frame_sg(user_prompt)
+        if "relation actually change" in user_prompt.lower():
+            return _mock_arbitrate(user_prompt)
+        if "scene inventory" in user_prompt.lower():
+            return {"concepts": ["floor", "wall", "table", "box"]}
+        if "3d object instance" in user_prompt.lower():
+            return _mock_pc_label(user_prompt)
+        if "refine this 3d relation" in user_prompt.lower():
+            return {"predicate": "none"}
+        if "locate this entity" in user_prompt.lower():
+            return _mock_locate_one(user_prompt)
+        if "locate these entities" in user_prompt.lower():
+            return _mock_locate_batch()
+        return _mock_image_triplets()
+    return _mock_parse(user_prompt)
+
+
+# 固定的离线演示场景：girl / dog / ball / tree（bbox 为 0-1000 归一化坐标）
+_MOCK_SCENE = {
+    "girl": {"label": "girl", "attributes": ["young"], "bbox_1000": [340, 240, 560, 860]},
+    "dog": {"label": "dog", "attributes": ["brown"], "bbox_1000": [590, 560, 800, 880]},
+    "ball": {"label": "ball", "attributes": ["red"], "bbox_1000": [455, 465, 545, 560]},
+    "tree": {"label": "tree", "attributes": [], "bbox_1000": [40, 40, 330, 780]},
+}
+
+
+def _mock_image_triplets() -> dict:
+    return {
+        "entities": [
+            {"name": name, "label": v["label"], "attributes": v["attributes"]}
+            for name, v in _MOCK_SCENE.items()
+        ],
+        "relations": [
+            {"subject": "girl", "predicate": "holding", "object": "ball"},
+            {"subject": "girl", "predicate": "is holding", "object": "ball"},  # 冗余，供 dedup 演示
+            {"subject": "dog", "predicate": "next to", "object": "girl"},
+            {"subject": "girl", "predicate": "beside", "object": "dog"},       # 逆向冗余
+            {"subject": "tree", "predicate": "behind", "object": "girl"},
+        ],
+    }
+
+
+# 逐帧演示脚本（帧索引基于 8 帧采样；超界钳到 7）：girl/dog/ball/tree，
+# 关系随时间变化：holding(f2,f4) 与 carrying(f3) 供仲裁统一演示，
+# beside(f2) 供帧内同义归一化演示，throwing→chasing 为真实的关系变化。
+_MOCK_FRAME_SCRIPT = {
+    0: (["girl", "tree"], [("tree", "behind", "girl")]),
+    1: (["girl", "tree", "dog"],
+        [("tree", "behind", "girl"), ("dog", "next to", "girl")]),
+    2: (["girl", "tree", "dog", "ball"],
+        [("girl", "holding", "ball"), ("dog", "beside", "girl"),
+         ("tree", "behind", "girl")]),
+    3: (["girl", "tree", "dog", "ball"],
+        [("girl", "carrying", "ball"), ("dog", "next to", "girl")]),
+    4: (["girl", "tree", "dog", "ball"],
+        [("girl", "holding", "ball"), ("dog", "next to", "girl")]),
+    5: (["girl", "tree", "dog", "ball"],
+        [("girl", "throwing", "ball"), ("dog", "next to", "girl")]),
+    6: (["girl", "tree", "dog", "ball"], [("dog", "chasing", "ball")]),
+    7: (["girl", "tree", "dog", "ball"], [("dog", "chasing", "ball")]),
+}
+
+
+def _mock_frame_sg(user_prompt: str) -> dict:
+    """逐帧解析协议：从 'Frame index: N' 取帧号，按脚本返回该帧的实体+关系。"""
+    match = re.search(r"^Frame index:\s*(\d+)$", user_prompt, re.MULTILINE)
+    idx = min(int(match.group(1)), max(_MOCK_FRAME_SCRIPT)) if match else 0
+    names, rels = _MOCK_FRAME_SCRIPT[idx]
+    return {
+        "entities": [
+            {"name": n, "label": _MOCK_SCENE[n]["label"],
+             "attributes": _MOCK_SCENE[n]["attributes"],
+             "bbox_1000": _MOCK_SCENE[n]["bbox_1000"]}
+            for n in names
+        ],
+        "relations": [{"subject": s, "predicate": p, "object": o}
+                      for s, p, o in rels],
+    }
+
+
+# 3D 实例命名 mock：按 prompt 里的 Dominant color 提示确定性返回
+# （对应测试合成场景：灰=地板、白=墙、棕=桌、红=箱）
+_MOCK_PC_LABELS = {
+    "gray": ("floor", "gray concrete floor"),
+    "white": ("wall", "white plaster wall"),
+    "brown": ("table", "wooden table"),
+    "red": ("box", "red cardboard box"),
+}
+
+
+def _mock_pc_label(user_prompt: str) -> dict:
+    match = re.search(r"^Dominant color:\s*(\w+)$", user_prompt, re.MULTILINE)
+    color = match.group(1).lower() if match else ""
+    label, raw = _MOCK_PC_LABELS.get(color, ("object", f"{color} object"))
+    return {"label": label, "raw_label": raw, "attributes": [color] if color else []}
+
+
+# 仲裁裁定表：这两个谓词描述同一持续关系 → 统一为 value
+_MOCK_SAME_RELATION = {frozenset({"holding", "carrying"}): "holding"}
+
+
+def _mock_arbitrate(user_prompt: str) -> dict:
+    """时序仲裁协议：解析 Earlier/Later predicate，按裁定表回答是否真变化。"""
+    earlier = re.search(r'Earlier predicate:\s*"([^"]+)"', user_prompt)
+    later = re.search(r'Later predicate:\s*"([^"]+)"', user_prompt)
+    if earlier and later:
+        pair = frozenset({earlier.group(1), later.group(1)})
+        if pair in _MOCK_SAME_RELATION:
+            return {"same": True, "predicate": _MOCK_SAME_RELATION[pair]}
+    return {"same": False}
+
+
+def _mock_locate_batch() -> dict:
+    return {"boxes": [{"name": name, "bbox_1000": v["bbox_1000"]}
+                      for name, v in _MOCK_SCENE.items()]}
+
+
+def _mock_locate_one(user_prompt: str) -> dict:
+    """逐实体定位协议：从 prompt 的 'Entity: xxx' 行取名，返回该实体的框与代表点。"""
+    match = re.search(r"^Entity:\s*(.+)$", user_prompt, re.MULTILINE)
+    name = match.group(1).strip().lower() if match else ""
+    scene = _MOCK_SCENE.get(name)
+    if not scene:
+        return {"found": False}
+    box = scene["bbox_1000"]
+    center = [(box[0] + box[2]) // 2, (box[1] + box[3]) // 2]
+    return {"found": True, "bbox_1000": box, "point_1000": center}
+
+
+_MOCK_FINE_LABELS = {
+    "girl": "little girl in red coat",
+    "dog": "brown puppy",
+    "ball": "red rubber ball",
+    "tree": "tall oak tree",
+}
+_MOCK_FINE_PREDICATES = {
+    "holding": "holding up",
+    "next to": "sitting beside",
+    "behind": "towering behind",
+}
+
+
+def _mock_refine_pair(user_prompt: str) -> dict:
+    """逐 pair 精化协议：解析 'Pair:' 后的 JSON，返回确定性精化结果。"""
+    try:
+        pair = json.loads(user_prompt.rsplit("Pair:", 1)[-1].strip())
+    except Exception:
+        return {}
+    subj = (pair.get("subject") or {}).get("label", "")
+    obj = (pair.get("object") or {}).get("label", "")
+    draft = pair.get("draft_predicate", "")
+    return {
+        "predicate": _MOCK_FINE_PREDICATES.get(draft, draft),
+        "subject_fine_label": _MOCK_FINE_LABELS.get(subj, f"detailed {subj}"),
+        "object_fine_label": _MOCK_FINE_LABELS.get(obj, f"detailed {obj}"),
+    }
+
+
+def _mock_refine(user_prompt: str) -> dict:
+    """Parse the draft graph embedded in the prompt, return deterministic refinements."""
+    try:
+        draft = json.loads(user_prompt.rsplit("Draft graph:", 1)[-1].strip())
+    except Exception:
+        return {"nodes": [], "edges": []}
+    return {
+        "nodes": [
+            {"id": n["id"],
+             "fine_label": _MOCK_FINE_LABELS.get(n.get("label"), f"detailed {n.get('label')}")}
+            for n in draft.get("nodes", [])
+        ],
+        "edges": [
+            {"id": e["id"],
+             "predicate": _MOCK_FINE_PREDICATES.get(e.get("predicate"), e.get("predicate"))}
+            for e in draft.get("edges", [])
+        ],
+    }
+
+_MOCK_STOPWORDS = set(
+    "the a an is are was were be been being and or of in on at to for with by from "
+    "as it its this that these those he she they we you i his her their our your my "
+    "there here not no yes but if then than so very just about into over under".split()
+)
+
+
+def _mock_parse(user_prompt: str) -> dict:
+    """Deterministic offline parse so the whole stack runs without an API key.
+
+    Heuristic, not clever: nouns ≈ repeated/capitalized tokens; relations chain
+    entities that co-occur in a sentence via the verb-ish token between them.
+    The prompt passed here contains the source text after the last '---' marker
+    (see operators/text_llm.py).
+    """
+    text = user_prompt.rsplit("---", 1)[-1].strip()
+    token_re = re.compile(r"[A-Za-z][A-Za-z-]+")
+    seen: list[str] = []
+    for tok in token_re.findall(text):
+        low = tok.lower()
+        if low in _MOCK_STOPWORDS or len(low) < 3:
+            continue
+        if low not in [s.lower() for s in seen]:
+            seen.append(tok)
+        if len(seen) >= 6:
+            break
+    entities = [
+        {"name": tok.lower(), "label": tok.lower(), "attributes": [], "mentions": [tok]}
+        for tok in seen
+    ]
+    relations = []
+    for i in range(len(entities) - 1):
+        subj, obj = seen[i], seen[i + 1]
+        evidence = None
+        s_pos, o_pos = text.find(subj), text.find(obj)
+        if 0 <= s_pos < o_pos and (o_pos + len(obj)) - s_pos <= 80:
+            evidence = text[s_pos:o_pos + len(obj)]
+        relations.append({"subject": entities[i]["name"], "predicate": "related to",
+                          "object": entities[i + 1]["name"], "evidence": evidence})
+    return {"entities": entities, "relations": relations}
