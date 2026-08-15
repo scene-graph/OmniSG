@@ -16,7 +16,18 @@ models:
     api_key: ${DASHSCOPE_API_KEY}
     capabilities: [text, vision]
 
-  # 本地模型示例：lmdeploy / vllm 起 OpenAI-compatible 服务后在此登记
+  # ---- 本地模型（vLLM / LMDeploy / SGLang / Ollama 的 OpenAI-compatible 服务）----
+  # 起服务后在此登记（或直接用网页 ⚙ API 面板的「Add model」，免改文件）。
+  # 本地端点通常无需 api_key（省略该字段即可）；图像/视频/3D 需要 vision 能力。
+  #
+  # vLLM:     vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+  # - name: qwen-vl-local
+  #   provider: openai_compat
+  #   base_url: http://localhost:8000/v1
+  #   model_id: Qwen/Qwen2.5-VL-7B-Instruct
+  #   capabilities: [text, vision]
+  #
+  # LMDeploy: lmdeploy serve api_server OpenGVLab/InternVL3-8B --server-port 23333
   # - name: internvl-local
   #   provider: openai_compat
   #   base_url: http://localhost:23333/v1

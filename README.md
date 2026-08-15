@@ -101,6 +101,35 @@ hypernyms), `soft` (embedding similarity). A GQA converter is included
   Keys resolve from `.env`; per-model overrides written by the web ⚙ API settings
   panel live in `configs/models.local.yaml` (git-ignored).
 
+## Local models (vLLM / LMDeploy / SGLang / Ollama)
+
+OmniSG talks to every LLM/VLM through one OpenAI-compatible client, so **any local
+inference server that speaks the OpenAI protocol plugs in without code changes** —
+this is the designated extension point for self-hosted models.
+
+```bash
+# 1. serve a vision model locally, e.g.
+vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+# or: lmdeploy serve api_server OpenGVLab/InternVL3-8B --server-port 23333
+# or: ollama serve   (endpoint: http://localhost:11434/v1)
+
+# 2. register it — either in the web UI (⚙ API → “+ Add model”:
+#    name / model_id / base_url=http://localhost:8000/v1 / key blank / vision ✓),
+#    or as one entry in configs/models.yaml (commented templates included):
+omnisg config            # verify it resolves, then test connectivity
+omnisg parse photo.jpg --model qwen-vl-local
+```
+
+Notes:
+
+- local endpoints usually need **no API key** — leave the field blank / omit it;
+- image / video / 3D pipelines require `capabilities: [text, vision]`;
+- models added via the web panel persist in `configs/models.local.yaml`
+  (git-ignored) and are available to the CLI/SDK too;
+- for a future non-HTTP backend (e.g. in-process transformers), implement a new
+  `provider` in `omnisg/llm/client.py` — `LLMClient.chat_json` dispatches on the
+  provider field, and the offline `mock` provider shows the pattern.
+
 ## Example data
 
 Only license-clean samples ship with the repo (`examples/text_demo.txt`,

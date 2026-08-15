@@ -186,7 +186,7 @@ ids, graphs = gqa_to_graphs("datasets/GQA/val_sceneGraphs.json", sample=30)</pre
       <tr><td class="mono">name</td><td>Registry name shown in the MODEL dropdown and used by <code>--model</code>.</td></tr>
       <tr><td class="mono">provider</td><td><code>openai</code> (any OpenAI-compatible endpoint: GPT, Qwen-VL, vLLM/LMDeploy, proxies) or <code>mock</code> (offline demo).</td></tr>
       <tr><td class="mono">model_id</td><td>The model name sent on the wire (e.g. <code>gpt-4o</code>, <code>qwen2.5-vl-72b-instruct</code>).</td></tr>
-      <tr><td class="mono">base_url</td><td>Endpoint root, e.g. <code>https://api.openai.com/v1</code> or your proxy / local server URL. Omit to use the provider default.</td></tr>
+      <tr><td class="mono">base_url</td><td>Endpoint root, e.g. <code>https://api.openai.com/v1</code>, a proxy URL, or a <strong>local inference server</strong> (vLLM / LMDeploy / SGLang / Ollama all speak the OpenAI protocol): <code>http://localhost:8000/v1</code>. Local endpoints usually need no api_key — leave it out. Omit base_url to use the provider default.</td></tr>
       <tr><td class="mono">api_key</td><td>Usually an env reference like <code>${OPENAI_API_KEY}</code> (resolved from <code>.env</code>); never put literal keys here.</td></tr>
       <tr><td class="mono">capabilities</td><td><code>["text"]</code> or <code>["text", "vision"]</code> — image/video/3D pipelines require <code>vision</code>.</td></tr>
       <tr><td class="mono">default</td><td>Top-level <code>default:</code> names the model used when none is specified.</td></tr>
