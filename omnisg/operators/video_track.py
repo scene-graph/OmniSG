@@ -65,28 +65,45 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
     client = LLMClient(entry)
     width, height = int(info.get("width") or 0), int(info.get("height") or 0)
 
+    # grounding 后端（与图像的三选一对齐）：
+    #   vlm  — 稀疏关联，仅关键帧粗框，无本地模型
+    #   sam2 — VLM 定位点+框联合提示注册 → SAM2 视频传播（默认）
+    #   sam3 — SAM3 概念分割出整物 mask 作种子（无点提示的部件/整体歧义）
+    #          → SAM2 视频传播；SAM3 未就绪时退回 sam2 种子
+    ground = str(video_cfg.get("ground", "sam2"))
+    if video_cfg.get("no_propagation"):
+        ground = "vlm"
     dense_ok = False
-    if not video_cfg.get("no_propagation"):
+    if ground in ("sam2", "sam3"):
         try:
             from ..vision import sam2_video
 
             dense_ok = sam2_video.available(sam2_cfg.get("checkpoint_dir"))
         except ImportError:
             dense_ok = False
+    if ground == "sam3":
+        from pathlib import Path
+
+        sam3_cfg = ctx.config.get("sam3") or {}
+        if not (Path(sam3_cfg.get("checkpoint_dir") or "checkpoints/sam3")
+                / "config.json").exists():
+            ctx.state.setdefault("warnings", []).append(
+                "SAM3 weights not ready; video seeding fell back to sam2 (VLM point+box)")
+            ground = "sam2"
 
     mode = "dense"
     if dense_ok:
         try:
-            nodes, assign, stride = _dense_associate(
-                ctx, frame_graphs, client, width, height, video_cfg, sam2_cfg)
+            nodes, assign, stride, weak_seeds = _dense_associate(
+                ctx, frame_graphs, client, width, height, video_cfg, sam2_cfg, ground)
         except Exception as exc:  # 传播失败不拖垮 pipeline，降级为稀疏关联
             ctx.state.setdefault("warnings", []).append(
                 f"SAM2 video propagation failed, downgraded to sparse association: {exc}")
             nodes, assign = _sparse_associate(ctx, frame_graphs, client, width, height)
-            mode, stride = "sparse", None
+            mode, stride, weak_seeds = "sparse", None, 0
     else:
         nodes, assign = _sparse_associate(ctx, frame_graphs, client, width, height)
-        mode, stride = "sparse", None
+        mode, stride, weak_seeds = "sparse", None, 0
 
     ctx.state["tracks"] = nodes
     ctx.state["entity_assign"] = assign
@@ -95,9 +112,12 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
     n_masked = sum(1 for nd in nodes if any(r.get("mask_rle") for r in nd["track"]))
     total_regions = sum(len(nd["track"]) for nd in nodes)
     if mode == "dense":
+        seed_note = {"sam2": "VLM point+box seeds", "sam3": "SAM3 mask seeds"}[ground]
         ctx.state["_last_summary"] = (
-            f"identity association: {len(nodes)} objects (SAM2 dense propagation, stride={stride}, "
-            f"mask track {n_masked}/{len(nodes)}, {total_regions} frame regions total)")
+            f"identity association: {len(nodes)} objects ({seed_note} + SAM2 dense "
+            f"propagation, stride={stride}, mask track {n_masked}/{len(nodes)}, "
+            f"{total_regions} frame regions total"
+            + (f"; {weak_seeds} weak seeds flagged" if weak_seeds else "") + ")")
     else:
         ctx.state["_last_summary"] = (
             f"identity association: {len(nodes)} objects (sparse association: keyframe coarse boxes, "
@@ -111,7 +131,8 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
 
 
 # ------------------------------------------------------------------ dense mode
-def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg, sam2_cfg):
+def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
+                     sam2_cfg, ground: str = "sam2"):
     from ..vision import rle as rle_codec
     from ..vision.sam2_video import VideoTracker
 
@@ -121,6 +142,8 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg, sam2_c
         device=sam2_cfg.get("device", "auto"),
         checkpoint_dir=sam2_cfg.get("checkpoint_dir"))
     mask_stride = int(video_cfg.get("mask_stride", 1))
+    sam3_cfg = ctx.config.get("sam3") or {}
+    weak_seeds = [0]  # 种子质检：注册 mask 与检测粗框严重脱节的计数
 
     next_uid = [1]
     nodes_by_obj: dict[int, dict] = {}
@@ -142,24 +165,61 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg, sam2_c
                 entry[obj_id] = (bbox, rle_codec.encode_mask(mask) if keep_rle else None)
             regions[d_idx] = entry
 
-    def _register(det: dict, kf: dict, d_idx: int, obj_id: Optional[int] = None) -> Optional[int]:
-        """精确定位 + 注册（或重新锚定）一个对象；返回 obj_id。"""
-        r = _locate_one(client, kf["path"], det, width, height)
-        point = None
-        if r:
-            point = r["point"] or (r["box"][0] + r["box"][2] / 2,
-                                   r["box"][1] + r["box"][3] / 2)
-        elif det.get("box"):  # 精确定位失败退回粗框中心
-            b = det["box"]
-            point = (b[0] + b[2] / 2, b[1] + b[3] / 2)
-        if point is None:
+    def _sam3_seed_mask(det: dict, kf: dict):
+        """SAM3 概念分割 → 与检测粗框 IoU 消歧 → 整物种子 mask。"""
+        from ..vision import sam3_backend
+
+        concept = det.get("label") or det.get("name") or ""
+        if not concept:
             return None
+        insts = sam3_backend.segment_concept(
+            kf["path"], concept,
+            score_threshold=float(sam3_cfg.get("score_threshold", 0.4)),
+            device=sam3_cfg.get("device", "auto"),
+            checkpoint_dir=sam3_cfg.get("checkpoint_dir"))
+        if not insts:
+            return None
+        ref = det.get("box")
+        if ref and len(insts) > 1:
+            def score(inst):
+                x0, y0, x1, y1 = inst["box"]
+                return _iou(ref, [x0, y0, x1 - x0, y1 - y0])
+            best = max(insts, key=score)
+            if score(best) < 0.1:
+                return None  # 同概念多实例但都对不上粗框，宁缺毋滥
+            return best["mask"]
+        return insts[0]["mask"]
+
+    def _register(det: dict, kf: dict, d_idx: int, obj_id: Optional[int] = None) -> Optional[int]:
+        """注册（或重新锚定）一个对象；返回 obj_id。
+
+        种子优先级：SAM3 整物 mask（ground=sam3）> VLM 点+框联合提示
+        （框约束 extent、点消除部件/整体粒度歧义）> 粗框。注册后做种子
+        质检：mask 外接框与检测粗框 IoU 过低记 weak seed（标签-区域
+        错位的主要来源就是坏种子被静默采纳）。
+        """
+        seed_mask = _sam3_seed_mask(det, kf) if ground == "sam3" else None
+        point = box = None
+        if seed_mask is None:
+            r = _locate_one(client, kf["path"], det, width, height)
+            if r:
+                point = r["point"] or (r["box"][0] + r["box"][2] / 2,
+                                       r["box"][1] + r["box"][3] / 2)
+                box = r["box"]
+            elif det.get("box"):  # 精确定位失败退回粗框
+                b = det["box"]
+                point, box = (b[0] + b[2] / 2, b[1] + b[3] / 2), b
+            if point is None:
+                return None
         oid = obj_id if obj_id is not None else next_uid[0]
-        mask = tracker.add_object(oid, d_idx, point)
+        mask = tracker.add_object(oid, d_idx, point=point, box=box, mask=seed_mask)
         if obj_id is None:
             nodes_by_obj[oid] = _new_node(oid, det, next_uid)
         if mask is not None:
             bbox = _mask_bbox(mask)
+            ref = det.get("box") or box
+            if bbox and ref and _iou(bbox, ref) < 0.05:
+                weak_seeds[0] += 1  # 种子与检测严重脱节：极可能跟踪了别的东西
             regions.setdefault(d_idx, {})[oid] = (
                 bbox, rle_codec.encode_mask(mask))
         return oid
@@ -251,7 +311,7 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg, sam2_c
             node["track"].append({"frame": meta["frame"], "time": meta["time"],
                                   "bbox": bbox, "mask_rle": rle})
     nodes = [nodes_by_obj[o] for o in sorted(nodes_by_obj)]
-    return nodes, assign, tracker.stride
+    return nodes, assign, tracker.stride, weak_seeds[0]
 
 
 # ----------------------------------------------------------------- sparse mode

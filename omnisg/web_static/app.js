@@ -63,7 +63,9 @@ function setInputMode(mode) {
     .forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
   $("#panel-text").classList.toggle("hidden", mode !== "text");
   $("#panel-image").classList.toggle("hidden", mode === "text"); // 图像/视频/3D 共用媒体面板
-  $("#ground-op").parentElement.classList.toggle("hidden", mode !== "image");
+  $("#ground-op").parentElement.classList.toggle("hidden",
+    mode !== "image" && mode !== "video");
+  if (mode === "image" || mode === "video") populateGroundOps(mode);
   $("#seg-row").classList.toggle("hidden", mode !== "pointcloud");
   const media = MODE_MEDIA[mode] || MODE_MEDIA.image;
   $("#file-input").accept = media.accept;
@@ -128,11 +130,14 @@ function renderSamples() {
   });
 }
 
-async function loadOperators() {
-  const ops = await (await fetch("api/operators")).json();
+let groundOps = null; // /api/operators 的按模态 grounding 选项
+
+function populateGroundOps(mode) {
   const sel = $("#ground-op");
+  const list = groundOps?.[mode]?.ground;
+  if (!list) return;
   sel.innerHTML = "";
-  for (const op of ops.image.ground) {
+  for (const op of list) {
     const opt = document.createElement("option");
     opt.value = op.name;
     opt.textContent = op.label + (op.default ? " · default" : "");
@@ -144,6 +149,11 @@ async function loadOperators() {
     if (op.default && op.available) opt.selected = true;
     sel.appendChild(opt);
   }
+}
+
+async function loadOperators() {
+  groundOps = await (await fetch("api/operators")).json();
+  populateGroundOps(inputMode === "video" ? "video" : "image");
 }
 
 async function loadMediaExamples() {
@@ -182,7 +192,9 @@ async function runParse() {
       form.append("file", selectedFile);
     }
     form.append("model", $("#model").value);
-    if (inputMode === "image") form.append("ground", $("#ground-op").value);
+    if (inputMode === "image" || inputMode === "video") {
+      form.append("ground", $("#ground-op").value);
+    }
     if (inputMode === "pointcloud") form.append("seg", $("#seg-op").value);
     resp = await fetch("api/jobs/upload", { method: "POST", body: form });
   } else {

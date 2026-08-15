@@ -123,21 +123,40 @@ class VideoTracker:
 
     # ---------------------------------------------------------------- actions
     def add_object(self, obj_id: int, dense_idx: int,
-                   point: tuple[float, float]) -> Optional["object"]:
-        """在 dense_idx 帧用一个正向点注册对象，返回该帧的 mask（HxW bool）。"""
+                   point: Optional[tuple[float, float]] = None,
+                   box: Optional[list[float]] = None,
+                   mask: Optional["object"] = None) -> Optional["object"]:
+        """在 dense_idx 帧注册（或重新锚定）对象，返回该帧的 mask（HxW bool）。
+
+        提示三选一或组合：mask（SAM3 概念分割直出的整物 mask，无粒度歧义，
+        最优）> 点+框联合（框约束 extent、点消除部件/整体歧义）> 单点。
+        box 为 [x, y, w, h] 像素。
+        """
+        import numpy as np
         import torch
 
+        kwargs: dict = {}
+        if mask is not None:
+            kwargs["input_masks"] = np.asarray(mask, dtype=bool)
+        else:
+            if point is not None:
+                kwargs["input_points"] = [[[list(point)]]]
+                kwargs["input_labels"] = [[[1]]]
+            if box is not None:
+                x, y, w, h = box
+                kwargs["input_boxes"] = [[[x, y, x + w, y + h]]]
+        if not kwargs:
+            return None
         self.processor.add_inputs_to_inference_session(
-            self.session, frame_idx=dense_idx, obj_ids=obj_id,
-            input_points=[[[list(point)]]], input_labels=[[[1]]])
+            self.session, frame_idx=dense_idx, obj_ids=obj_id, **kwargs)
         with torch.no_grad():
             out = self.model(inference_session=self.session, frame_idx=dense_idx)
         masks = self._postprocess(out.pred_masks)
         # forward 返回全部已注册对象的 mask，按 session.obj_ids 排序；
         # 该函数也用于对已有对象重新锚定（drift 校正），故按 id 定位行
         row = self.obj_ids.index(obj_id)
-        mask = masks[row, 0].cpu().numpy().astype(bool)
-        return mask if mask.any() else None
+        out_mask = masks[row, 0].cpu().numpy().astype(bool)
+        return out_mask if out_mask.any() else None
 
     def propagate(self, start_dense_idx: int, count: Optional[int] = None):
         """从 start 向后传播 count 帧（None = 到片尾），流式生成结果。

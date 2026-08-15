@@ -224,28 +224,45 @@ def api_create_job(req: CreateJob) -> dict:
 
 
 _GROUND_OPS = {
-    "vlm_box_ground": {"label": "VLM bbox (no local model)", "requires": None},
-    "sam2_box_ground": {"label": "SAM 2.1 fine mask", "requires": "checkpoints/sam2"},
-    "sam3_cascade": {"label": "SAM 3 concept segmentation", "requires": "checkpoints/sam3"},
+    "vlm_box_ground": {"label": "VLM bbox (no local model)", "requires": []},
+    "sam2_box_ground": {"label": "SAM 2.1 fine mask", "requires": ["checkpoints/sam2"]},
+    "sam3_cascade": {"label": "SAM 3 concept segmentation", "requires": ["checkpoints/sam3"]},
 }
+# 视频 grounding：sam2/sam3 都靠 SAM2 视频传播出稠密 track，区别在种子来源
+_VIDEO_GROUND_OPS = {
+    "vlm": {"label": "VLM boxes (sparse, no local model)", "requires": []},
+    "sam2": {"label": "SAM 2 point+box seeds + dense tracking",
+             "requires": ["checkpoints/sam2"]},
+    "sam3": {"label": "SAM 3 mask seeds + dense tracking",
+             "requires": ["checkpoints/sam2", "checkpoints/sam3"]},
+}
+
+
+def _ground_options(ops: dict, default: str) -> list[dict]:
+    options = []
+    for name, info in ops.items():
+        missing = [r for r in info["requires"]
+                   if not (Path(r) / "config.json").exists()]
+        options.append({
+            "name": name, "label": info["label"], "available": not missing,
+            "hint": "" if not missing else "run: omnisg models download "
+                    + " ".join(m.split("/")[-1] for m in missing),
+            "default": name == default,
+        })
+    return options
 
 
 @app.get("/api/operators")
 def api_operators() -> dict:
-    """图像 pipeline 可选 grounding 算子及就绪状态（供前端选择器）。"""
+    """各模态可选 grounding 算子及就绪状态（供前端选择器）。"""
     from omnisg import _resolve_config
 
-    default = ((_resolve_config(None).get("operators") or {})
-               .get("image", {}).get("ground", "vlm_box_ground"))
-    options = []
-    for name, info in _GROUND_OPS.items():
-        ready = info["requires"] is None or (Path(info["requires"]) / "config.json").exists()
-        options.append({
-            "name": name, "label": info["label"], "available": ready,
-            "hint": "" if ready else f"run: omnisg models download {info['requires'].split('/')[-1]}",
-            "default": name == default,
-        })
-    return {"image": {"ground": options}}
+    cfg = _resolve_config(None)
+    image_default = ((cfg.get("operators") or {})
+                     .get("image", {}).get("ground", "vlm_box_ground"))
+    video_default = (cfg.get("video") or {}).get("ground", "sam2")
+    return {"image": {"ground": _ground_options(_GROUND_OPS, image_default)},
+            "video": {"ground": _ground_options(_VIDEO_GROUND_OPS, video_default)}}
 
 
 @app.post("/api/jobs/upload", status_code=202)
@@ -278,12 +295,18 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
         raise HTTPException(422, f"{modality} upload not supported yet (RGB-D lands in M5-b)")
     config = None
     if ground:
-        if ground not in _GROUND_OPS:
-            raise HTTPException(422, f"unknown grounding operator {ground!r}")
         from omnisg import _resolve_config
 
-        config = _resolve_config(None)  # 以全局配置为基底，仅覆盖本 job 的 ground 步骤
-        config.setdefault("operators", {}).setdefault("image", {})["ground"] = ground
+        if modality == "video":
+            if ground not in _VIDEO_GROUND_OPS:
+                raise HTTPException(422, f"unknown video grounding backend {ground!r}")
+            config = _resolve_config(None)
+            config.setdefault("video", {})["ground"] = ground
+        else:
+            if ground not in _GROUND_OPS:
+                raise HTTPException(422, f"unknown grounding operator {ground!r}")
+            config = _resolve_config(None)  # 以全局配置为基底，仅覆盖本 job 的 ground 步骤
+            config.setdefault("operators", {}).setdefault("image", {})["ground"] = ground
     if seg:
         if seg not in ("auto", "gt", "sam3", "geometric"):
             raise HTTPException(422, f"unknown 3D segmentation backend {seg!r}")

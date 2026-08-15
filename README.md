@@ -138,6 +138,4 @@ omnisg/
 
 ## License
 
-MIT (see `LICENSE`). SAM 2 / SAM 3 weights are downloaded separately under Meta's
-licenses; 3DSSG class/predicate vocabularies in `omnisg/resources/` follow the
-3DSSG release; vendored cytoscape.js & three.js keep their MIT licenses.
+MIT (see `LICENSE`). SAM 2 / SAM 3 weights are downloaded separately under Meta's licenses; 3DSSG class/predicate vocabularies in `omnisg/resources/` follow the 3DSSG release; vendored cytoscape.js & three.js keep their MIT licenses.

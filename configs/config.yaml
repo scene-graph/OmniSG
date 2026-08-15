@@ -26,6 +26,7 @@ sam2:
 
 # 视频 pipeline（逐帧 SG → SAM2 稠密传播 track → 时序聚合）
 video:
+  ground: sam2           # 注册种子来源：vlm（稀疏无本地模型）/ sam2（VLM 点+框）/ sam3（概念分割 mask）
   max_frames: 8          # 关键帧数上限
   sampling: adaptive     # adaptive = 画面变化等分位采样；uniform = 等距
   gap_tolerance: 1       # 关系缺口容忍（关键帧数）：谓词中断 ≤N 帧视为连续
@@ -42,9 +43,16 @@ pointcloud:
   top_views: 1           # 俯视视角数
   render_size: 768       # 渲染分辨率
   label_votes: 3         # 每实例命名投票的视角数
+  seg_views: 5           # SAM3 逐概念分割的视角数（另加俯视）
+  sam3_score_threshold: 0.35  # 渲染图上的 SAM3 实例分数阈值（渲染图分数普遍偏低）
+  label_source: vlm      # vlm = 多视角 crop VLM 投票；hint = 直接用分割提示命名（上限研究）
   close_by_dist: 0.5     # close by 判定距离（米）
+  close_by_max_per_node: 3   # 每实体最多保留的 close by 邻居数（展示门控；对稠密 GT 评测时放开）
   comparatives: true     # 支撑同胞间的 bigger/higher/方位谓词
+  comparative_dist: 1.5  # 比较级/方位谓词只对水平距 ≤N 米的同胞计算
   semantic_relations: true  # 接触关系交给 VLM 语义精化（lying on / hanging on…）
+  # cluster_eps: 0.05    # geometric 后端的 DBSCAN 半径（默认 ≈ 场景尺度的 1.2%）
+  # cluster_min_points: 20  # geometric 后端的最小簇大小
 
 # SAM3 本地推理设置（仅 ground: sam3_cascade 时生效）
 sam3:
