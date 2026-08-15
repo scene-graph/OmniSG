@@ -74,7 +74,7 @@
       <div class="op-row">
         <label class="model-label" for="ground-op">GROUNDING</label>
         <select id="ground-op" aria-label="Select grounding operator"></select>
-        <span class="hint">Triplet generation and relation refinement use the VLM selected under MODEL; choose the grounding backend here</span>
+        <span class="hint">Choose the grounding backend</span>
       </div>
       <div class="op-row hidden" id="seg-row">
         <label class="model-label" for="seg-op">3D SEG</label>
@@ -84,7 +84,7 @@
           <option value="sam3">SAM3 multi-view concept segmentation</option>
           <option value="geometric">Geometric clustering (no model)</option>
         </select>
-        <span class="hint">Instance naming and semantic relations use the VLM under MODEL; geometric predicates follow 3DSSG definitions</span>
+        <span class="hint">Geometric predicates follow 3DSSG definitions</span>
       </div>
       <div class="dropzone big" id="dropzone">
         <span class="dz-hint" id="dz-hint">Drop an image here, or
