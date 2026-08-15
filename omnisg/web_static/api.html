@@ -125,9 +125,43 @@ from omnisg.eval.converters import gqa_to_graphs
 ids, graphs = gqa_to_graphs("datasets/GQA/val_sceneGraphs.json", sample=30)</pre>
   </section>
 
+  <!-- Model selection -->
+  <section class="card">
+    <div class="card-head"><span class="card-title">4 · Choosing a model (CLI &amp; SDK)</span>
+      <span class="hint">One registry serves the web dropdown, the CLI and the SDK — a model registered once is addressable by name everywhere</span></div>
+    <pre class="doc-code"># Where models come from: configs/models.yaml (built-ins) + models added in the
+# web ⚙ API panel ("+ Add model", persisted to configs/models.local.yaml).
+# List every registered model (JSON: name / capabilities / default):
+omnisg models
+#   [{"name": "gpt-4o",        "capabilities": ["text", "vision"], "default": false},
+#    {"name": "qwen-vl-local", "capabilities": ["text", "vision"], "default": false},
+#    {"name": "mock",          "capabilities": ["text", "vision"], "default": true}]
+# Key/base_url status per model: omnisg config
+
+# CLI: pick a model with --model <registry name>; omit it to use the registry's
+# `default:` entry (mock out of the box — switch it once you have a real model)
+omnisg parse photo.jpg --model gpt-4o
+omnisg parse clip.mp4  --model qwen-vl-local        # local vLLM, same syntax
+omnisg parse scan.ply  --model qwen2.5-vl-72b
+
+# Verify a model resolves and the endpoint answers before a long job:
+omnisg config qwen-vl-local --test</pre>
+    <pre class="doc-code"># SDK: the same registry names, via the model= parameter
+from omnisg import parse
+
+graph = parse("photo.jpg", model="gpt-4o")          # cloud API
+graph = parse("clip.mp4",  model="qwen-vl-local")   # local vLLM / LMDeploy
+graph = parse("notes.txt")                          # no model= → registry default
+
+# Point at a different registry file entirely (e.g. per-project models):
+#   env  OMNISG_MODELS=/path/to/models.yaml, or
+#   parse(..., config={"registry": {...}})  with a full registry dict</pre>
+    <p class="hint" style="margin:0">Image / video / 3D pipelines require a model with <code>vision</code> capability; text-only models are rejected with a clear error. Evaluation (<code>omnisg eval</code>) never calls a model. To serve a local model, see the templates in <code>configs/models.yaml</code> and the "Local models" section of the README.</p>
+  </section>
+
   <!-- Configuration reference -->
   <section class="card">
-    <div class="card-head"><span class="card-title">4 · Configuration reference</span>
+    <div class="card-head"><span class="card-title">5 · Configuration reference</span>
       <span class="hint">Three files with distinct roles; all take effect hot (the next job uses the new values). Any key can also be passed per-call via <code>parse(config={...})</code> / <code>--config my.yaml</code></span></div>
 
     <p><strong><code>configs/config.yaml</code> — pipeline behavior.</strong> Every key, its default, and how to set it:</p>
