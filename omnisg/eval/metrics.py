@@ -29,32 +29,58 @@ def _triplets(graph: SceneGraph) -> list[dict]:
     return trips
 
 
+def _assign_one_to_one(n_pred: int, n_gt: int,
+                       weights: dict[tuple[int, int], float]) -> list[tuple[int, int]]:
+    """一对一指派：匈牙利算法求全局最优（scipy），不可用时退回贪心。
+
+    weights 只含允许配对的 (i, j)；权重设计为 1 + iou，先最大化配对数、
+    再最大化总 IoU（贪心会被"一个预测同时压住两个 GT"的构型错配：
+    高 IoU 先占坑，另一个预测被挤成无配对）。
+    """
+    if not weights:
+        return []
+    try:
+        import numpy as np
+        from scipy.optimize import linear_sum_assignment
+
+        cost = np.zeros((n_pred, n_gt))
+        for (i, j), w in weights.items():
+            cost[i, j] = -w
+        rows, cols = linear_sum_assignment(cost)
+        return [(int(i), int(j)) for i, j in zip(rows, cols) if (int(i), int(j)) in weights]
+    except ImportError:  # scipy 未装：贪心兜底（结果可能次优）
+        order = sorted(weights.items(), key=lambda kv: -kv[1])
+        used_p: set = set()
+        used_g: set = set()
+        out = []
+        for (i, j), _ in order:
+            if i in used_p or j in used_g:
+                continue
+            used_p.add(i)
+            used_g.add(j)
+            out.append((i, j))
+        return out
+
+
 def correspond_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
                      mode: str, iou_threshold: float = 0.5) -> dict[str, str]:
-    """按 grounding IoU 建立 pred→gt 节点一对一对应（贪心，IoU 降序）。
+    """按 grounding IoU 建立 pred→gt 节点一对一对应（匈牙利最优指派）。
 
     sgdet 额外要求 label 匹配（检测协议里框和类别都得对才算同一实体）；
     sgcls/predcls 仅按 IoU（框视为给定，类别是否正确由各指标自行判定）。
     """
-    candidates = []
-    for p in pred.nodes:
-        for g in gt.nodes:
+    weights: dict[tuple[int, int], float] = {}
+    for i, p in enumerate(pred.nodes):
+        for j, g in enumerate(gt.nodes):
             iou = _node_grounding_iou(p, g)
             if iou is None or iou < iou_threshold:
                 continue
             if mode == "sgdet" and not (matcher.match(p.label, g.label)
                                         or matcher.match(p.raw_label, g.label)):
                 continue
-            candidates.append((iou, p.id, g.id))
-    candidates.sort(reverse=True)
-    corr: dict[str, str] = {}
-    used_gt: set = set()
-    for _, pid, gid in candidates:
-        if pid in corr or gid in used_gt:
-            continue
-        corr[pid] = gid
-        used_gt.add(gid)
-    return corr
+            weights[(i, j)] = 1.0 + iou  # 配对数优先，IoU 次之
+    assign = _assign_one_to_one(len(pred.nodes), len(gt.nodes), weights)
+    return {pred.nodes[i].id: gt.nodes[j].id for i, j in assign}
 
 
 def _time_compatible(p: dict, g: dict) -> bool:
@@ -198,26 +224,24 @@ def _node_grounding_iou(pred_node, gt_node) -> Optional[float]:
 
 
 def match_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher) -> list[tuple]:
-    """label 匹配 + grounding IoU 择优的贪心节点配对。返回 [(pred_node, gt_node, iou)]。"""
-    used = set()
-    pairs = []
-    for g in gt.nodes:
-        best = None
-        for p in pred.nodes:
-            if p.id in used:
-                continue
+    """label 匹配 + grounding IoU 的一对一节点配对（匈牙利最优指派）。
+
+    返回 [(pred_node, gt_node, iou|None)]；无 grounding 的 label 配对同样
+    计入（IoU 记 None），权重设计保证配对数优先、总 IoU 次之。
+    """
+    weights: dict[tuple[int, int], float] = {}
+    ious: dict[tuple[int, int], Optional[float]] = {}
+    for i, p in enumerate(pred.nodes):
+        for j, g in enumerate(gt.nodes):
             if not (matcher.match(p.label, g.label)
                     or matcher.match(p.raw_label, g.label)
                     or matcher.match(p.label, g.raw_label)):
                 continue
             iou = _node_grounding_iou(p, g)
-            key = -1.0 if iou is None else iou
-            if best is None or key > best[2]:
-                best = (p, g, key)
-        if best:
-            used.add(best[0].id)
-            pairs.append((best[0], best[1], None if best[2] < 0 else best[2]))
-    return pairs
+            ious[(i, j)] = iou
+            weights[(i, j)] = 1.0 + (iou if iou is not None else 0.0)
+    assign = _assign_one_to_one(len(pred.nodes), len(gt.nodes), weights)
+    return [(pred.nodes[i], gt.nodes[j], ious[(i, j)]) for i, j in assign]
 
 
 # ---------------------------------------------------------------- metrics

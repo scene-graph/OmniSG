@@ -81,7 +81,7 @@ report = evaluate(pred_graph, gold_graph, protocols="all", match="synset")
 
 ## Evaluation
 
-Four standard protocols — **PredCls / SGCls / SGDet** (localization-aware, greedy
+Four standard protocols — **PredCls / SGCls / SGDet** (localization-aware, Hungarian
 node correspondence at IoU ≥ 0.5) and **phrase** (triplet-only) — each reporting
 Recall@K, No-Graph-Constraint Recall@K, Mean Recall@K and Top-K accuracy, plus
 predicate accuracy, node P/R/F1, grounding IoU. Open-vocabulary matching comes in

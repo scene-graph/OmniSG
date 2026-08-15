@@ -195,3 +195,27 @@ def test_video_track_grounding_iou_and_protocols():
     report_bad = evaluate(graph(500, "holding"), graph(0, "holding"), match="exact")
     assert report_bad["protocols"]["sgdet"]["recall"]["all"] == 0.0
     assert report_bad["protocols"]["phrase"]["recall"]["all"] == 1.0  # 标签级仍命中
+
+
+def test_hungarian_correspondence_beats_greedy():
+    """一个预测框同时压住两个 GT 时，贪心把高 IoU 坑位抢走会挤掉另一个
+    预测（只剩 1 对）；匈牙利最优指派应配出 2 对。"""
+    from omnisg.core.schema import SceneGraph
+    from omnisg.eval.matcher import LabelMatcher
+    from omnisg.eval.metrics import correspond_nodes
+
+    def g(nodes):
+        return SceneGraph.model_validate({
+            "meta": {"modality": "image"},
+            "nodes": [{"id": nid, "label": "person",
+                       "grounding": {"type": "image_region", "bbox": box}}
+                      for nid, box in nodes],
+            "edges": []})
+
+    gt = g([("g1", [0, 0, 100, 100]), ("g2", [70, 0, 100, 100])])
+    # A 与 g1 IoU 0.667、与 g2 0.333（双压）；B 只与 g1 IoU 0.566
+    pred = g([("A", [20, 0, 100, 100]), ("B", [15, 15, 100, 100])])
+    corr = correspond_nodes(pred, gt, LabelMatcher("exact"), "sgcls",
+                            iou_threshold=0.3)
+    # 贪心会得到 {A: g1}（B 落空）；匈牙利应两对全配上
+    assert corr == {"A": "g2", "B": "g1"}
