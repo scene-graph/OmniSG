@@ -34,17 +34,17 @@ def pc_load(ctx: PipelineContext) -> PipelineContext:
     n = len(data["points"])
     n_base = data.get("n_base", n)
     gt = data["gt_instance"]
-    parts = [f"{n_base:,} 顶点" + (f"（面采样加密到 {n:,} 点）" if n > n_base else "")]
+    parts = [f"{n_base:,} vertices" + (f" (surface-densified to {n:,} points)" if n > n_base else "")]
     if data.get("true_colors"):
-        parts.append("已从 mesh 纹理采样真实外观颜色")
+        parts.append("true appearance colors sampled from mesh texture")
     else:
-        parts.append("含颜色" if data["colors"] is not None else "无颜色")
+        parts.append("with colors" if data["colors"] is not None else "no colors")
     if data.get("faces") is not None:
-        parts.append(f"三角面 {len(data['faces']):,}（viewer 实心渲染）")
+        parts.append(f"{len(data['faces']):,} triangles (viewer solid rendering)")
     if gt is not None:
         n_inst = len(set(int(i) for i in set(gt.tolist())) - {0})
-        parts.append(f"检测到 GT 实例标注（{n_inst} 个实例）")
-    ctx.state["_last_summary"] = "、".join(parts)
+        parts.append(f"GT instance annotations detected ({n_inst} instances)")
+    ctx.state["_last_summary"] = ", ".join(parts)
     extent = (data["points"].max(axis=0) - data["points"].min(axis=0)).tolist()
     ctx.state["_last_output"] = {
         "num_points": n, "base_vertices": n_base,
@@ -95,11 +95,11 @@ def pc_render_views(ctx: PipelineContext) -> PipelineContext:
         views.append({"name": spec["name"], "path": str(path),
                       "index_map": index_map, "coverage": coverage})
     ctx.state["views"] = views
-    mode_note = "实心 mesh·已剔除天花板" if render_faces is not None else "点 splat"
+    mode_note = "solid mesh, ceiling removed" if render_faces is not None else "point splat"
     ctx.state["_last_summary"] = (
-        f"渲染 {len(views)} 个虚拟视角（{mode_note}，{size}×{size}，"
-        f"环绕 {n_ring} + 俯视 {n_top}，平均像素覆盖 "
-        f"{np.mean([v['coverage'] for v in views]):.0%}）")
+        f"rendered {len(views)} virtual views ({mode_note}, {size}×{size}, "
+        f"ring {n_ring} + top-down {n_top}, mean pixel coverage "
+        f"{np.mean([v['coverage'] for v in views]):.0%})")
     ctx.state["_last_output"] = {
         "views": [{"name": v["name"], "coverage": round(v["coverage"], 3)}
                   for v in views]}

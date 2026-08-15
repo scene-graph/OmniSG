@@ -264,9 +264,9 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
     ctx.state["pc_edges"] = edges
     by_layer = sum(1 for e in edges if e["predicate"] in
                    ("supported by", "standing on", "attached to"))
-    summary = (f"关系推断：{len(edges)} 条（支撑/贴合 {by_layer}，"
-               f"几何谓词按 3DSSG 定义计算")
-    summary += f"，VLM 语义精化 {refined} 条）" if refined else "）"
+    summary = (f"relation inference: {len(edges)} relations (support/contact {by_layer}, "
+               f"geometric predicates per 3DSSG definitions")
+    summary += f", VLM semantic refinement {refined})" if refined else ")"
     ctx.state["_last_summary"] = summary
     ctx.state["_last_output"] = {"edges": [
         {k: e[k] for k in ("subject", "predicate", "object", "raw_predicate")}
@@ -362,7 +362,7 @@ def pc_build_graph(ctx: PipelineContext) -> PipelineContext:
                   pipeline=[s.op for s in ctx.steps], model=ctx.model),
         nodes=nodes, edges=edges)
     ctx.state["_last_summary"] = (
-        f"建图：{len(nodes)} 节点 / {len(edges)} 边；OBB + 点索引 sidecar "
-        f"与 viewer 二进制已写入 {pc_dir.name}/")
+        f"graph assembly: {len(nodes)} nodes / {len(edges)} edges; OBB + point-index sidecar "
+        f"and viewer binaries written to {pc_dir.name}/")
     ctx.state["_last_output"] = None
     return ctx

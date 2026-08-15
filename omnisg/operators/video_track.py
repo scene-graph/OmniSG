@@ -81,7 +81,7 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
                 ctx, frame_graphs, client, width, height, video_cfg, sam2_cfg)
         except Exception as exc:  # 传播失败不拖垮 pipeline，降级为稀疏关联
             ctx.state.setdefault("warnings", []).append(
-                f"SAM2 视频传播失败，已降级为稀疏关联：{exc}")
+                f"SAM2 video propagation failed, downgraded to sparse association: {exc}")
             nodes, assign = _sparse_associate(ctx, frame_graphs, client, width, height)
             mode, stride = "sparse", None
     else:
@@ -96,12 +96,12 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
     total_regions = sum(len(nd["track"]) for nd in nodes)
     if mode == "dense":
         ctx.state["_last_summary"] = (
-            f"身份关联 {len(nodes)} 个对象（SAM2 稠密传播，stride={stride}，"
-            f"mask track {n_masked}/{len(nodes)}，共 {total_regions} 帧区域）")
+            f"identity association: {len(nodes)} objects (SAM2 dense propagation, stride={stride}, "
+            f"mask track {n_masked}/{len(nodes)}, {total_regions} frame regions total)")
     else:
         ctx.state["_last_summary"] = (
-            f"身份关联 {len(nodes)} 个对象（稀疏关联：关键帧粗框，SAM2 未启用，"
-            f"共 {total_regions} 帧区域）")
+            f"identity association: {len(nodes)} objects (sparse association: keyframe coarse boxes, "
+            f"SAM2 disabled, {total_regions} frame regions total)")
     ctx.state["_last_output"] = {
         "mode": mode,
         "nodes": [{"uid": nd["uid"], "name": nd["name"],

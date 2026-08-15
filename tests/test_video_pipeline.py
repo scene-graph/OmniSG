@@ -161,7 +161,7 @@ def test_span_recalibrate_clamps_edges_to_visibility():
     assert g.nodes[0].grounding.time_range == [2.0, 6.0]
     # 边区间被 subject 可见性收紧：[0,10] → [2,6]
     assert g.edges[0].time_range == [2.0, 6.0]
-    assert "收紧" in ctx.state["_last_summary"]
+    assert "tightened" in ctx.state["_last_summary"]
 
 
 def test_sparse_associate_matches_by_name_and_iou():

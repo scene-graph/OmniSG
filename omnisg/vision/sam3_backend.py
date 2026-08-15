@@ -44,9 +44,9 @@ def _require_deps():
         import transformers  # noqa: F401
     except ImportError as exc:
         raise RuntimeError(
-            "sam3_cascade 需要本地推理依赖：请先运行 "
-            "pip install 'omnisg[image]'（安装 torch + transformers），"
-            "并执行 omnisg models download sam3 下载权重。"
+            "sam3_cascade needs local inference deps: run "
+            "pip install 'omnisg[image]' (torch + transformers), "
+            "then omnisg models download sam3 to fetch the weights."
         ) from exc
 
 
@@ -77,10 +77,10 @@ def _load(device: str, checkpoint_dir: Optional[str] = None):
             processor = Sam3Processor.from_pretrained(source)
         except GatedRepoError as exc:
             raise RuntimeError(
-                "facebook/sam3 是受限仓库：请 ① 登录 huggingface.co 在模型页 "
-                "https://huggingface.co/facebook/sam3 点击同意许可；"
-                "② 在 https://huggingface.co/settings/tokens 创建 token，"
-                "写入项目 .env 的 HF_TOKEN=hf_...；③ 重新运行。"
+                "facebook/sam3 is a gated repo: (1) log in to huggingface.co and accept "
+                "the license at https://huggingface.co/facebook/sam3; "
+                "(2) create a token at https://huggingface.co/settings/tokens "
+                "and put HF_TOKEN=hf_... in the project .env; (3) rerun."
             ) from exc
         _STATE.update({"model": model, "processor": processor, "device": device})
         return model, processor

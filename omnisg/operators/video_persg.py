@@ -97,8 +97,8 @@ def per_frame_sg(ctx: PipelineContext) -> PipelineContext:
     n_ent = sum(len(f["entities"]) for f in frame_graphs)
     n_rel = sum(len(f["relations"]) for f in frame_graphs)
     ctx.state["_last_summary"] = (
-        f"逐帧解析 {len(frame_graphs)} 关键帧：累计 {n_ent} 个实体观测、"
-        f"{n_rel} 条帧内关系（每帧 1 次调用 + 帧内去冗余）")
+        f"per-frame parsing of {len(frame_graphs)} keyframes: {n_ent} entity observations, "
+        f"{n_rel} in-frame relations total (1 call per frame + in-frame dedup)")
     ctx.state["_last_output"] = {
         "frames": [{
             "index": f["kf"]["index"], "time": f["kf"]["time"],

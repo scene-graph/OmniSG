@@ -34,28 +34,28 @@ def span_verify(ctx: PipelineContext) -> PipelineContext:
                 valid.append(sp)
             else:
                 removed += 1
-                issues.append(f"{node.id} ({node.label}): 无效 span [{sp.start},{sp.end}) 已移除")
+                issues.append(f"{node.id} ({node.label}): invalid span [{sp.start},{sp.end}) removed")
         g.spans = valid
         if not valid:
             node.grounding = None
-            issues.append(f"{node.id} ({node.label}): 所有 span 无效，节点标记为未定位")
+            issues.append(f"{node.id} ({node.label}): all spans invalid, node marked ungrounded")
 
     for edge in ctx.graph.edges:
         ev = (edge.evidence or {}).get("text_span")
         if ev and not _span_ok(text, ev.get("start", -1), ev.get("end", -1)):
             edge.evidence = None
-            issues.append(f"{edge.id} ({edge.predicate}): evidence span 无效，已移除")
+            issues.append(f"{edge.id} ({edge.predicate}): invalid evidence span removed")
 
     report = ctx.state.get("ground_report", [])
     fallback = sum(1 for r in report if r["source"] == "fallback")
     ungrounded = [n.id for n in ctx.graph.nodes if n.grounding is None]
 
-    summary = f"校验 {total} 个 span：{total - removed} 有效"
+    summary = f"verified {total} spans: {total - removed} valid"
     if removed:
-        summary += f"，移除 {removed} 个无效"
+        summary += f", removed {removed} invalid"
     if fallback:
-        summary += f"；{fallback} 个节点经 name/label 兜底匹配定位"
-    summary += f"；{len(ungrounded)} 个节点未定位" if ungrounded else "；全部节点已定位"
+        summary += f"; {fallback} nodes grounded via name/label fallback matching"
+    summary += f"; {len(ungrounded)} nodes ungrounded" if ungrounded else "; all nodes grounded"
 
     ctx.state["_last_summary"] = summary
     ctx.state["_last_output"] = {"ground_report": report, "issues": issues}

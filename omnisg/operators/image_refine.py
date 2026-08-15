@@ -226,15 +226,15 @@ def rel_refine(ctx: PipelineContext) -> PipelineContext:
     batch_mode = bool(ctx.config.get("refine_batch"))
     if batch_mode:
         refined, named, changes = _run_batch(client, ctx)
-        mode_note = "batch 模式，1 次调用"
+        mode_note = "batch mode, 1 call"
     else:
         refined, named, changes = _run_pairwise(client, ctx)
-        mode_note = f"逐 pair 裁剪精读，{len(ctx.graph.edges)} 次调用"
+        mode_note = f"per-pair crop refinement, {len(ctx.graph.edges)} calls"
 
     ctx.graph.meta.pipeline = [s.op for s in ctx.steps]
     ctx.state["_last_summary"] = (
-        f"视觉精化（{mode_note}）：{refined}/{len(ctx.graph.edges)} 条关系更精确，"
-        f"{named}/{len(ctx.graph.nodes)} 个节点获得细粒度命名"
+        f"visual refinement ({mode_note}): {refined}/{len(ctx.graph.edges)} relations refined, "
+        f"{named}/{len(ctx.graph.nodes)} nodes given fine-grained names"
     )
     ctx.state["_last_output"] = {"predicate_changes": changes}
     return ctx

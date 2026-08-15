@@ -141,15 +141,15 @@ def temporal_aggregate(ctx: PipelineContext) -> PipelineContext:
     edges.sort(key=lambda e: (e["time_range"][0], e["predicate"]))
     ctx.state["temporal_edges"] = edges
 
-    parts = [f"时序聚合：{n_obs} 条逐帧观测 → {len(edges)} 条时序边"]
+    parts = [f"temporal aggregation: {n_obs} per-frame observations → {len(edges)} temporal edges"]
     detail = []
     if arbitrated:
         same_n = sum(1 for v in verdict_cache.values() if v)
-        detail.append(f"变化仲裁 {arbitrated} 次（{same_n} 组统一谓词）")
+        detail.append(f"change arbitration {arbitrated} calls ({same_n} unified predicates)")
     if bridged:
-        detail.append(f"缺口桥接 {bridged} 处")
+        detail.append(f"gap bridging {bridged}")
     if detail:
-        parts.append("（" + "、".join(detail) + "）")
+        parts.append(" (" + ", ".join(detail) + ")")
     ctx.state["_last_summary"] = "".join(parts)
     ctx.state["_last_output"] = {"edges": edges}
     return ctx
@@ -216,9 +216,9 @@ def span_recalibrate(ctx: PipelineContext) -> PipelineContext:
                   pipeline=[s.op for s in ctx.steps], model=ctx.model),
         nodes=nodes, edges=edges)
     tracked = sum(1 for n in nodes if n.grounding)
-    summary = f"span 校准：{tracked}/{len(nodes)} 对象有 track"
+    summary = f"span recalibration: {tracked}/{len(nodes)} objects have tracks"
     if clamped:
-        summary += f"，{clamped} 条边区间按可见性收紧"
+        summary += f", {clamped} edge ranges tightened to visibility"
     ctx.state["_last_summary"] = summary
     ctx.state["_last_output"] = None
     return ctx

@@ -158,8 +158,8 @@ def pc_label(ctx: PipelineContext) -> PipelineContext:
 
     total_votes = sum(r["votes"] for r in named)
     ctx.state["_last_summary"] = (
-        f"实例命名：{len(instances)} 个实例（每实例最多 {votes} 视角投票，"
-        f"共 {total_votes} 次调用；label=3DSSG 词表 / raw=自然语言）")
+        f"instance naming: {len(instances)} instances (up to {votes} view votes each, "
+        f"{total_votes} calls total; label=3DSSG vocabulary / raw=natural language)")
     ctx.state["_last_output"] = {
         "instances": [{"id": inst["id"], "label": inst["label"],
                        "raw_label": inst.get("raw_label"),

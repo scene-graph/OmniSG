@@ -58,7 +58,7 @@ def probe_video(path: str) -> dict:
 
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
-        raise ValueError(f"无法打开视频文件：{path}")
+        raise ValueError(f"cannot open video file: {path}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -100,14 +100,14 @@ def video_keyframes(ctx: PipelineContext) -> PipelineContext:
                           "path": str(path)})
     cap.release()
     if not keyframes:
-        raise ValueError("视频关键帧提取失败（0 帧）")
+        raise ValueError("video keyframe extraction failed (0 frames)")
 
     ctx.state["video_info"] = info
     ctx.state["keyframes"] = keyframes
-    mode_note = "自适应（变化等分位）" if sampling == "adaptive" and n > 1 else "均匀"
+    mode_note = "adaptive (change-quantile)" if sampling == "adaptive" and n > 1 else "uniform"
     ctx.state["_last_summary"] = (
-        f"时长 {info['duration']:.1f}s / {info['frames']} 帧 → "
-        f"{mode_note}采样 {len(keyframes)} 关键帧")
+        f"duration {info['duration']:.1f}s / {info['frames']} frames → "
+        f"{mode_note} sampling, {len(keyframes)} keyframes")
     ctx.state["_last_output"] = {"video_info": {k: v for k, v in info.items()},
                                  "keyframes": [{k: v for k, v in kf.items() if k != "path"}
                                                for kf in keyframes]}

@@ -1,4 +1,4 @@
-/* OmniSG 评测页：上传 gold/pred → POST /api/eval → 报告渲染与导出 */
+/* OmniSG evaluation page: upload gold/pred → POST /api/eval → render report and export */
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
@@ -11,7 +11,7 @@ function esc(s) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-/* ---------------- 文件选择 ---------------- */
+/* ---------------- File selection ---------------- */
 function wireFile(kind) {
   const input = $(`#file-${kind}`);
   document.querySelector(`button[data-target="${kind}"]`)
@@ -24,7 +24,7 @@ function wireFile(kind) {
       $(`#chip-${kind}`).textContent = `${file.name} ✓`;
     } catch (e) {
       data[kind] = null;
-      $(`#chip-${kind}`).textContent = `${file.name} — JSON 解析失败`;
+      $(`#chip-${kind}`).textContent = `${file.name} — JSON parse failed`;
     }
   });
   const dz = $(`#dz-${kind}`);
@@ -40,7 +40,7 @@ function wireFile(kind) {
     try {
       data[kind] = JSON.parse(await file.text());
       $(`#chip-${kind}`).textContent = `${file.name} ✓`;
-    } catch { $(`#chip-${kind}`).textContent = "JSON 解析失败"; }
+    } catch { $(`#chip-${kind}`).textContent = "JSON parse failed"; }
   });
 }
 wireFile("gold");
@@ -53,7 +53,7 @@ $("#file-vocab").addEventListener("change", async (ev) => {
   try {
     data.vocab = JSON.parse(await file.text());
     $("#chip-vocab").textContent = `${file.name} ✓`;
-  } catch { data.vocab = null; $("#chip-vocab").textContent = "解析失败"; }
+  } catch { data.vocab = null; $("#chip-vocab").textContent = "Parse failed"; }
 });
 
 $("#load-demo").addEventListener("click", async () => {
@@ -62,30 +62,30 @@ $("#load-demo").addEventListener("click", async () => {
   try {
     const [gold, pred] = await Promise.all([
       fetch("api/eval/demo/gold"), fetch("api/eval/demo/pred")]);
-    if (!gold.ok || !pred.ok) throw new Error("示例数据加载失败（examples/eval/ 缺失？）");
+    if (!gold.ok || !pred.ok) throw new Error("Failed to load sample data (examples/eval/ missing?)");
     data.gold = await gold.json();
     data.pred = await pred.json();
     $("#chip-gold").textContent = "examples/eval/gold.json ✓";
     $("#chip-pred").textContent = "examples/eval/pred.json ✓";
-    runEval(); // 载入示例后直接出报告，不必再点「评测」
+    runEval(); // report immediately after loading the sample, no need to click "Evaluate"
   } catch (e) {
     err.textContent = String(e);
     err.classList.remove("hidden");
   }
 });
 
-/* ---------------- 评测 ---------------- */
+/* ---------------- Evaluation ---------------- */
 async function runEval() {
   const err = $("#eval-error");
   err.classList.add("hidden");
   if (!data.gold || !data.pred) {
-    err.textContent = "请先选择 gold 与 pred 两个 JSON 文件（或点「载入示例数据」）";
+    err.textContent = 'Please select both gold and pred JSON files first (or click "Load sample data")';
     err.classList.remove("hidden");
     return;
   }
   const btn = $("#run-eval");
   btn.disabled = true;
-  btn.textContent = "评测中…";
+  btn.textContent = "Evaluating…";
   try {
     const picked = (grp) =>
       [...document.querySelectorAll(`#${grp} input:checked`)].map((i) => i.value);
@@ -112,7 +112,7 @@ async function runEval() {
     err.classList.remove("hidden");
   } finally {
     btn.disabled = false;
-    btn.innerHTML = '评测 <span class="arrow">&rarr;</span>';
+    btn.innerHTML = 'Evaluate <span class="arrow">&rarr;</span>';
   }
 }
 $("#run-eval").addEventListener("click", runEval);
@@ -121,24 +121,24 @@ const METRIC_NAMES = {
   recall: "Recall@K",
   ng_recall: "No Graph Constraint Recall@K",
   mean_recall: "Mean Recall@K",
-  topk_accuracy: "Top@K Accuracy",
+  topk_accuracy: "Top-K Accuracy",
 };
 const PROTO_NAMES = {
-  phrase: "Phrase · 仅三元组（无定位，非标准协议）",
-  sgdet: "SGDet · 定位 + 类别",
-  sgcls: "SGCls · 给定框",
-  predcls: "PredCls · 只判谓词",
+  phrase: "Phrase · triplets only (no grounding, non-standard protocol)",
+  sgdet: "SGDet · localization + classes",
+  sgcls: "SGCls · boxes given",
+  predcls: "PredCls · predicates only",
 };
 
 function renderReport(report) {
   $("#eval-result").classList.remove("hidden");
   const cfg = report.config;
-  let cfgText = `${cfg.samples} 样本 · match: ${cfg.match_mode} · IoU ${cfg.iou_threshold}`;
+  let cfgText = `${cfg.samples} samples · match: ${cfg.match_mode} · IoU ${cfg.iou_threshold}`;
   if (cfg.closed_vocab) cfgText += " · vocab ✓";
-  if (cfg.notes?.length) cfgText += ` · ⚠ ${cfg.notes.join("；")}`;
+  if (cfg.notes?.length) cfgText += ` · ⚠ ${cfg.notes.join("; ")}`;
   $("#eval-config").textContent = cfgText;
 
-  // 每个协议一张表：行 = 指标，列 = K
+  // One table per protocol: rows = metrics, columns = K
   const kLabels = [...cfg.ks.map(String), "all"];
   const grid = $("#protocol-tables");
   grid.innerHTML = "";
@@ -146,7 +146,7 @@ function renderReport(report) {
     const pane = document.createElement("article");
     pane.className = "pane";
     let html = `<div class="pane-label">${esc(PROTO_NAMES[proto] || proto)}</div>` +
-      `<div class="pane-body"><table class="rtable"><tr><th>指标</th>` +
+      `<div class="pane-body"><table class="rtable"><tr><th>Metric</th>` +
       kLabels.map((kl) => `<th class="mono">@${kl}</th>`).join("") + "</tr>";
     for (const [key, values] of Object.entries(entry)) {
       html += `<tr><td>${esc(METRIC_NAMES[key] || key)}</td>` +
@@ -159,15 +159,15 @@ function renderReport(report) {
     grid.appendChild(pane);
   }
 
-  // 其他指标
+  // Other metrics
   const other = Object.entries(report.other || {});
   $("#other-pane").classList.toggle("hidden", !other.length);
-  $("#tbl-other").innerHTML = "<tr><th>指标</th><th>值</th></tr>" +
+  $("#tbl-other").innerHTML = "<tr><th>Metric</th><th>Value</th></tr>" +
     other.map(([k, v]) =>
       `<tr><td class="mono">${esc(k)}</td><td class="mono">${v === null ? "–" : esc(v)}</td></tr>`).join("");
 }
 
-/* ---------------- 导出 ---------------- */
+/* ---------------- Export ---------------- */
 function download(name, content, type) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([content], { type }));

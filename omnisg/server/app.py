@@ -125,7 +125,7 @@ def api_eval_demo(kind: str) -> FileResponse:
         raise HTTPException(404, "unknown demo file")
     path = Path(f"examples/eval/{kind}.json")
     if not path.exists():
-        raise HTTPException(404, "示例数据缺失（examples/eval/）")
+        raise HTTPException(404, "sample data missing (examples/eval/)")
     return FileResponse(path)
 
 
@@ -224,9 +224,9 @@ def api_create_job(req: CreateJob) -> dict:
 
 
 _GROUND_OPS = {
-    "vlm_box_ground": {"label": "VLM bbox（无本地模型）", "requires": None},
-    "sam2_box_ground": {"label": "SAM 2.1 精细 mask", "requires": "checkpoints/sam2"},
-    "sam3_cascade": {"label": "SAM 3 概念分割", "requires": "checkpoints/sam3"},
+    "vlm_box_ground": {"label": "VLM bbox (no local model)", "requires": None},
+    "sam2_box_ground": {"label": "SAM 2.1 fine mask", "requires": "checkpoints/sam2"},
+    "sam3_cascade": {"label": "SAM 3 concept segmentation", "requires": "checkpoints/sam3"},
 }
 
 
@@ -242,7 +242,7 @@ def api_operators() -> dict:
         ready = info["requires"] is None or (Path(info["requires"]) / "config.json").exists()
         options.append({
             "name": name, "label": info["label"], "available": ready,
-            "hint": "" if ready else f"需先运行 omnisg models download {info['requires'].split('/')[-1]}",
+            "hint": "" if ready else f"run: omnisg models download {info['requires'].split('/')[-1]}",
             "default": name == default,
         })
     return {"image": {"ground": options}}
@@ -267,7 +267,7 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
         if example_src is None:
             raise HTTPException(404, f"unknown 3D example {example!r}")
     elif file is None:
-        raise HTTPException(422, "缺少上传文件")
+        raise HTTPException(422, "missing upload file")
     suffix = (".ply" if example_src
               else Path(file.filename or "upload").suffix.lower())
     try:
@@ -275,18 +275,18 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     if modality not in ("image", "video", "pointcloud"):
-        raise HTTPException(422, f"暂不支持 {modality} 文件上传（RGB-D 在 M5-b）")
+        raise HTTPException(422, f"{modality} upload not supported yet (RGB-D lands in M5-b)")
     config = None
     if ground:
         if ground not in _GROUND_OPS:
-            raise HTTPException(422, f"未知 grounding 算子 {ground!r}")
+            raise HTTPException(422, f"unknown grounding operator {ground!r}")
         from omnisg import _resolve_config
 
         config = _resolve_config(None)  # 以全局配置为基底，仅覆盖本 job 的 ground 步骤
         config.setdefault("operators", {}).setdefault("image", {})["ground"] = ground
     if seg:
         if seg not in ("auto", "gt", "sam3", "geometric"):
-            raise HTTPException(422, f"未知 3D 分割后端 {seg!r}")
+            raise HTTPException(422, f"unknown 3D segmentation backend {seg!r}")
         from omnisg import _resolve_config
 
         config = config or _resolve_config(None)

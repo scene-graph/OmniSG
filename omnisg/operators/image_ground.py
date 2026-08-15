@@ -153,9 +153,9 @@ def vlm_box_ground(ctx: PipelineContext) -> PipelineContext:
     grounding_by_name = {name: ImageGrounding(bbox=box)
                          for name, box in box_by_name.items()}
     grounded = _build_graph(ctx, raw, grounding_by_name)
-    mode_note = ("batch 模式，1 次调用"
-                 if batch_mode else f"逐实体独立定位，{len(entities)} 次调用")
-    ctx.state["_last_summary"] = f"grounding 成功 {grounded}/{len(ctx.graph.nodes)} 对象（{mode_note}）"
+    mode_note = ("batch mode, 1 call"
+                 if batch_mode else f"per-entity localization, {len(entities)} calls")
+    ctx.state["_last_summary"] = f"grounding succeeded for {grounded}/{len(ctx.graph.nodes)} objects ({mode_note})"
     ctx.state["_last_output"] = None
     return ctx
 
@@ -270,13 +270,13 @@ def sam2_box_ground(ctx: PipelineContext) -> PipelineContext:
 
     grounded = _build_graph(ctx, raw, grounding_by_name)
     ungrounded = len(ctx.graph.nodes) - grounded
-    summary = f"SAM2 mask {masked}/{len(ctx.graph.nodes)} 对象（点提示 + multimask 择优）"
+    summary = f"SAM2 mask {masked}/{len(ctx.graph.nodes)} objects (point prompt + multimask best-of)"
     if box_only:
-        summary += f"，仅框回退 {box_only}"
+        summary += f", box-only fallback {box_only}"
     if ungrounded:
-        summary += f"，未定位 {ungrounded}"
+        summary += f", ungrounded {ungrounded}"
     device_used = sam2_backend.pick_device(device)
-    ctx.state["_last_summary"] = summary + f"（device: {device_used}）"
+    ctx.state["_last_summary"] = summary + f" (device: {device_used})"
     ctx.state["_last_output"] = None
     return ctx
 
@@ -365,12 +365,12 @@ def sam3_cascade(ctx: PipelineContext) -> PipelineContext:
 
     grounded = _build_graph(ctx, raw, grounding_by_name)
     ungrounded = len(ctx.graph.nodes) - grounded
-    summary = f"SAM3 mask {masked}/{len(ctx.graph.nodes)} 对象"
+    summary = f"SAM3 mask {masked}/{len(ctx.graph.nodes)} objects"
     if fallback:
-        summary += f"，VLM bbox 回退 {fallback}"
+        summary += f", VLM bbox fallback {fallback}"
     if ungrounded:
-        summary += f"，未定位 {ungrounded}"
+        summary += f", ungrounded {ungrounded}"
     device_used = sam3_backend.pick_device(device)
-    ctx.state["_last_summary"] = summary + f"（device: {device_used}）"
+    ctx.state["_last_summary"] = summary + f" (device: {device_used})"
     ctx.state["_last_output"] = None
     return ctx

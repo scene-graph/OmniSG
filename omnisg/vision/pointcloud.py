@@ -44,7 +44,7 @@ def load_pointcloud(path: str, max_points: int = 400_000,
         data = _load_pcd_ascii(p)
         data.setdefault("faces", None)
     else:
-        raise ValueError(f"不支持的点云格式：{p.suffix}（当前支持 .ply / .pcd）")
+        raise ValueError(f"unsupported point-cloud format {p.suffix} (supported: .ply / .pcd)")
 
     data["true_colors"] = False
     if p.suffix.lower() == ".ply":
@@ -224,7 +224,7 @@ def _load_pcd_ascii(p: Path) -> dict:
             data_start = i + 1
             break
     if binary:
-        raise ValueError("暂不支持 binary .pcd，请转存为 ascii 或 .ply")
+        raise ValueError("binary .pcd not supported yet; convert to ascii or .ply")
     rows = np.loadtxt(lines[data_start:data_start + count], dtype=np.float64)
     if rows.ndim == 1:
         rows = rows[None]

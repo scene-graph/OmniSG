@@ -50,7 +50,7 @@ def _load(device: str, checkpoint_dir: Optional[str] = None):
             from transformers import Sam2Model, Sam2Processor
         except ImportError as exc:
             raise RuntimeError(
-                "sam2_box_ground 需要本地推理依赖：pip install 'omnisg[image]'"
+                "sam2_box_ground needs local inference deps: pip install 'omnisg[image]'"
             ) from exc
         source = _model_source(checkpoint_dir)
         model = Sam2Model.from_pretrained(source).to(device).eval()

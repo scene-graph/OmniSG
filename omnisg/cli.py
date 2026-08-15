@@ -20,25 +20,25 @@ def main(argv: list[str] | None = None) -> int:
                          choices=["text", "image", "video", "pointcloud", "rgbd"])
 
     p_eval = sub.add_parser("eval", help="evaluate prediction against ground truth")
-    p_eval.add_argument("pred", help="prediction SceneGraph JSON（或 JSON 数组）")
+    p_eval.add_argument("pred", help="prediction SceneGraph JSON (or a JSON array)")
     p_eval.add_argument("gt", nargs="?", default=None,
-                        help="ground-truth JSON（自定义模式必填；--dataset 模式免传）")
+                        help="ground-truth JSON (required unless --dataset is used)")
     p_eval.add_argument("--dataset", default=None,
-                        help="内置数据集名（vg150/psg/gqa，GT 由平台提供；待接入）")
+                        help="built-in dataset name (vg150/psg/gqa, GT provided by the platform; pending)")
     p_eval.add_argument("--protocols", default="all",
-                        help="任务形式，逗号分隔：phrase,sgdet,sgcls,predcls（默认全部）")
+                        help="protocols, comma-separated: phrase,sgdet,sgcls,predcls (default: all)")
     p_eval.add_argument("--triplet-metrics", default="all",
-                        help="三元组指标：recall,ng_recall,mean_recall,topk_accuracy（默认全部）")
+                        help="triplet metrics: recall,ng_recall,mean_recall,topk_accuracy (default: all)")
     p_eval.add_argument("--other-metrics", default="all",
-                        help="其他指标：predicate,nodes,grounding（默认全部）")
+                        help="other metrics: predicate,nodes,grounding (default: all)")
     p_eval.add_argument("--match", default="synset",
                         choices=["closed", "exact", "synset", "soft"])
-    p_eval.add_argument("--iou", type=float, default=0.5, help="定位协议的 IoU 阈值")
+    p_eval.add_argument("--iou", type=float, default=0.5, help="IoU threshold for localization protocols")
     p_eval.add_argument("--ks", default="20,50,100",
-                        help="Recall@K 的 K 值，逗号分隔（另附 @all）")
+                        help="K values for Recall@K, comma-separated (@all is always included)")
     p_eval.add_argument("--vocab", default=None,
-                        help='closed-vocab 词表 json：{"labels": [...], "predicates": [...]}')
-    p_eval.add_argument("--report", default=None, help="报告输出路径（.json/.md/.csv 按后缀）")
+                        help='closed-vocab vocabulary json: {"labels": [...], "predicates": [...]}')
+    p_eval.add_argument("--report", default=None, help="report output path (.json/.md/.csv by extension)")
 
     p_serve = sub.add_parser("serve", help="launch the web demo")
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -74,11 +74,11 @@ def main(argv: list[str] | None = None) -> int:
         from omnisg.eval import evaluate, report_to_csv, report_to_markdown
 
         if args.dataset:
-            print(f"内置数据集模式（{args.dataset}）尚未接入 GT 打包，"
-                  f"当前请使用自定义模式：omnisg eval pred.json gt.json")
+            print(f"built-in dataset mode ({args.dataset}) is not wired up yet; "
+                  f"use custom mode for now: omnisg eval pred.json gt.json")
             return 1
         if not args.gt:
-            print("自定义模式需要同时提供 pred 与 gt 文件")
+            print("custom mode needs both pred and gt files")
             return 1
         def _split(v):
             return "all" if v == "all" else v.split(",")
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             targets = args.names or list(repos)
             for name in targets:
                 if name not in repos:
-                    print(f"未知权重 {name!r}（可选：{', '.join(repos)}）")
+                    print(f"unknown weights {name!r} (available: {', '.join(repos)})")
                     return 1
                 repo, local_dir = repos[name]
                 print(f"downloading {repo} → {local_dir}/ …")
@@ -135,13 +135,13 @@ def main(argv: list[str] | None = None) -> int:
                 except Exception as exc:
                     msg = str(exc)
                     if "awaiting a review" in msg:
-                        print(f"✗ {repo} 的访问申请仍在等待仓库作者审核。"
-                              f"请留意 HF 通知/邮件，批准后重跑本命令。")
+                        print(f"✗ access request for {repo} is still pending review by the repo owners. "
+                              f"Watch your HF notifications/email and rerun once approved.")
                     elif "gated" in msg.lower() or "401" in msg:
-                        print(f"✗ 无法访问受限仓库 {repo}：请先在模型页同意许可，"
-                              f"并确认 .env 中 HF_TOKEN 有效。")
+                        print(f"✗ cannot access gated repo {repo}: accept the license on the model page "
+                              f"and make sure HF_TOKEN in .env is valid.")
                     else:
-                        print(f"✗ 下载失败：{msg[:300]}")
+                        print(f"✗ download failed: {msg[:300]}")
                     return 1
                 print(f"  → {path}")
             return 0

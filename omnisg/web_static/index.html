@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -32,39 +32,39 @@
   </div>
   <div class="top-right">
     <label class="model-label" for="model">MODEL</label>
-    <select id="model" aria-label="选择模型"></select>
-    <button class="ghost" id="settings-open" aria-label="API 配置">&#9881; API</button>
-    <a class="nav-link" href="eval.html">评测</a>
-    <a class="nav-link" href="api.html">API 文档</a>
+    <select id="model" aria-label="Select model"></select>
+    <button class="ghost" id="settings-open" aria-label="API settings">&#9881; API</button>
+    <a class="nav-link" href="eval.html">Evaluation</a>
+    <a class="nav-link" href="api.html">API Docs</a>
     <span class="badge">TEXT · IMAGE · VIDEO · 3D</span>
   </div>
 </header>
 
-<!-- API 配置弹层 -->
-<div class="modal hidden" id="settings" role="dialog" aria-modal="true" aria-label="API 配置">
+<!-- API settings modal -->
+<div class="modal hidden" id="settings" role="dialog" aria-modal="true" aria-label="API settings">
   <div class="modal-card">
     <div class="modal-head">
-      <span class="card-title">API 配置</span>
-      <span class="hint">key 与 base_url 保存在本机 <code>configs/models.local.yaml</code>，仅本地生效，保存后立即可用（无需重启）</span>
+      <span class="card-title">API Settings</span>
+      <span class="hint">Keys and base URLs are stored locally in <code>configs/models.local.yaml</code> and take effect immediately (no restart needed)</span>
       <span class="flex-gap"></span>
-      <button class="ghost" id="settings-close">关闭</button>
+      <button class="ghost" id="settings-close">Close</button>
     </div>
     <div id="settings-list"></div>
   </div>
 </div>
 
 <main>
-  <!-- 输入：统一入口，按模态切换 -->
+  <!-- Input: unified entry, switched per modality -->
   <section class="card" id="compose">
     <div class="card-head">
-      <span class="card-title">输入</span>
-      <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="输入模态">
-        <button data-mode="text" class="on" role="tab">文本</button>
-        <button data-mode="image" role="tab">图像</button>
-        <button data-mode="video" role="tab">视频</button>
+      <span class="card-title">Input</span>
+      <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Input modality">
+        <button data-mode="text" class="on" role="tab">Text</button>
+        <button data-mode="image" role="tab">Image</button>
+        <button data-mode="video" role="tab">Video</button>
         <button data-mode="pointcloud" role="tab">3D</button>
       </div>
-      <span class="hint" id="mode-hint">粘贴任意描述性文本，OmniSG 会解析出实体、关系与原文定位</span>
+      <span class="hint" id="mode-hint">Paste any descriptive text — OmniSG extracts entities, relations, and source spans</span>
     </div>
     <div id="panel-text">
       <textarea id="input" rows="6" spellcheck="false"
@@ -73,22 +73,22 @@
     <div id="panel-image" class="hidden">
       <div class="op-row">
         <label class="model-label" for="ground-op">GROUNDING</label>
-        <select id="ground-op" aria-label="选择 grounding 算子"></select>
-        <span class="hint">triplet 生成与关系精化用上方 MODEL 选择的 VLM；此处选 grounding 后端</span>
+        <select id="ground-op" aria-label="Select grounding operator"></select>
+        <span class="hint">Triplet generation and relation refinement use the VLM selected under MODEL; choose the grounding backend here</span>
       </div>
       <div class="op-row hidden" id="seg-row">
-        <label class="model-label" for="seg-op">3D 分割</label>
-        <select id="seg-op" aria-label="选择 3D 实例分割后端">
-          <option value="auto" selected>auto ·默认（GT 标注 &gt; SAM3 &gt; 几何聚类）</option>
-          <option value="gt">GT 标注（3RScan objectId，上限模式）</option>
-          <option value="sam3">SAM3 多视角概念分割</option>
-          <option value="geometric">几何聚类（无模型）</option>
+        <label class="model-label" for="seg-op">3D SEG</label>
+        <select id="seg-op" aria-label="Select 3D instance segmentation backend">
+          <option value="auto" selected>auto · default (GT annotations &gt; SAM3 &gt; geometric)</option>
+          <option value="gt">GT annotations (3RScan objectId, upper-bound mode)</option>
+          <option value="sam3">SAM3 multi-view concept segmentation</option>
+          <option value="geometric">Geometric clustering (no model)</option>
         </select>
-        <span class="hint">实例命名与语义关系用上方 MODEL 的 VLM；几何谓词按 3DSSG 定义规则计算</span>
+        <span class="hint">Instance naming and semantic relations use the VLM under MODEL; geometric predicates follow 3DSSG definitions</span>
       </div>
       <div class="dropzone big" id="dropzone">
-        <span class="dz-hint" id="dz-hint">将图像拖到这里，或
-          <button class="chip" id="pick-file" type="button">选择图像</button>
+        <span class="dz-hint" id="dz-hint">Drop an image here, or
+          <button class="chip" id="pick-file" type="button">choose a file</button>
         </span>
         <span class="file-chip hidden" id="file-chip"></span>
         <input type="file" id="file-input" accept="image/*" hidden>
@@ -96,11 +96,11 @@
     </div>
     <div class="compose-foot">
       <div class="samples" id="samples"></div>
-      <button id="run" class="primary">解析 <span class="arrow">&rarr;</span></button>
+      <button id="run" class="primary">Parse <span class="arrow">&rarr;</span></button>
     </div>
   </section>
 
-  <!-- Pipeline 进度 -->
+  <!-- Pipeline progress -->
   <section class="card hidden" id="progress">
     <div class="card-head">
       <span class="card-title">Pipeline</span>
@@ -110,49 +110,49 @@
     <div class="error hidden" id="error"></div>
   </section>
 
-  <!-- 结果 -->
+  <!-- Result -->
   <section class="hidden" id="result">
     <div class="result-head">
       <span class="card-title">Scene Graph</span>
       <span class="stats mono" id="stats"></span>
       <span class="flex-gap"></span>
-      <button class="ghost" id="relayout">重新布局</button>
-      <button class="ghost" id="download">下载 JSON</button>
+      <button class="ghost" id="relayout">Re-layout</button>
+      <button class="ghost" id="download">Download JSON</button>
     </div>
     <div class="panes">
       <article class="pane" id="textpane">
-        <div class="pane-label" id="source-label">SOURCE · 原文</div>
+        <div class="pane-label" id="source-label">SOURCE · text</div>
         <div class="pane-body" id="text-view"></div>
         <div class="pane-body img-body hidden" id="image-view"></div>
         <div class="pane-body img-body hidden" id="video-view"></div>
         <div class="pane-body img-body hidden" id="pc-view"></div>
         <div class="hidden" id="video-lanes">
-          <div class="pane-label">NODES &amp; RELATIONS · 随播放联动</div>
+          <div class="pane-label">NODES &amp; RELATIONS · synced with playback</div>
           <div class="lanes-body"></div>
         </div>
         <div id="json-block">
           <div class="pane-label json-label">
-            <span>JSON · 解析结果</span>
+            <span>JSON · parse result</span>
             <span class="flex-gap"></span>
-            <button class="ghost mini" id="copy-json">复制</button>
+            <button class="ghost mini" id="copy-json">Copy</button>
           </div>
-          <pre id="json-view" aria-label="解析结果 JSON"></pre>
+          <pre id="json-view" aria-label="parse result JSON"></pre>
         </div>
       </article>
       <article class="pane" id="graphpane">
         <div class="pane-label graph-label">
-          <span>GRAPH · 场景图</span>
+          <span>GRAPH · scene graph</span>
           <span class="flex-gap"></span>
-          <div class="seg-toggle" id="label-mode" role="group" aria-label="节点命名方式">
-            <button data-mode="label" class="on" title="粗粒度类别名（person, dog…）">label</button>
-            <button data-mode="source" title="详细表达：文本=原文 span；图像=细粒度命名（elderly lady…）">raw</button>
+          <div class="seg-toggle" id="label-mode" role="group" aria-label="Node naming mode">
+            <button data-mode="label" class="on" title="Coarse class names (person, dog…)">label</button>
+            <button data-mode="source" title="Detailed naming: text = source span; image/3D = fine-grained name (elderly lady…)">raw</button>
           </div>
         </div>
         <div id="cy"></div>
-        <div class="cy-controls" role="group" aria-label="缩放控制">
-          <button id="zoom-in" title="放大">＋</button>
-          <button id="zoom-out" title="缩小">－</button>
-          <button id="zoom-fit" title="适应视图">⛶</button>
+        <div class="cy-controls" role="group" aria-label="Zoom controls">
+          <button id="zoom-in" title="Zoom in">＋</button>
+          <button id="zoom-out" title="Zoom out">－</button>
+          <button id="zoom-fit" title="Fit view">⛶</button>
         </div>
       </article>
     </div>
@@ -161,7 +161,7 @@
 </main>
 
 <footer class="foot">
-  <span>OmniSG v0.1 · <a class="nav-link" href="eval.html">评测 &rarr;</a> · <a class="nav-link" href="api.html">API / CLI 使用文档 &rarr;</a></span>
+  <span>OmniSG v0.1 · <a class="nav-link" href="eval.html">Evaluation &rarr;</a> · <a class="nav-link" href="api.html">API / CLI Docs &rarr;</a></span>
   <span class="mono" id="model-used"></span>
 </footer>
 

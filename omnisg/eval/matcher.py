@@ -39,13 +39,13 @@ class LabelMatcher:
             self._wordnet = self._init_wordnet()
             if self._wordnet is None:
                 self.mode = "exact"
-                self.notes.append("WordNet 语料不可用，synset 模式已降级为 exact")
+                self.notes.append("WordNet corpus unavailable; synset mode downgraded to exact")
         elif mode == "soft":
             self._embedder = self._init_embedder()
             if self._embedder is None:
                 raise RuntimeError(
-                    "soft 匹配需要 sentence-transformers：pip install sentence-transformers；"
-                    "或改用 --match synset / exact")
+                    "soft matching needs sentence-transformers: pip install sentence-transformers; "
+                    "or use --match synset / exact instead")
 
     # ---------------------------------------------------------------- backends
     @staticmethod

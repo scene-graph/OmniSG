@@ -71,8 +71,8 @@ def pc_instance_seg(ctx: PipelineContext) -> PipelineContext:
         if not instances:  # SAM3 一无所获时降级，绝不静默输出空图
             fb = "gt" if data["gt_instance"] is not None else "geometric"
             ctx.state.setdefault("warnings", []).append(
-                f"SAM3 多视角分割未检出任何实例（概念清单："
-                f"{ctx.state.get('scene_concepts')}），已回退 {fb}")
+                f"SAM3 multi-view segmentation detected no instances (concept list: "
+                f"{ctx.state.get('scene_concepts')}), fell back to {fb}")
             instances = _seg_gt(data) if fb == "gt" else _seg_geometric(data, cfg)
             mode = f"sam3→{fb}"
     else:
@@ -90,15 +90,15 @@ def pc_instance_seg(ctx: PipelineContext) -> PipelineContext:
     ctx.state["seg_mode"] = mode
 
     covered = float((instance_of_point >= 0).mean())
-    notes = {"gt": "GT 标注（上限模式）",
-             "sam3": "SAM3 多视角概念分割 + 跨视角融合",
-             "geometric": "几何聚类（地面提取 + DBSCAN）"}
+    notes = {"gt": "GT annotations (upper-bound mode)",
+             "sam3": "SAM3 multi-view concept segmentation + cross-view fusion",
+             "geometric": "geometric clustering (ground extraction + DBSCAN)"}
     if mode.startswith("sam3→"):
-        mode_note = f"SAM3 未检出、回退{notes[mode.split('→')[1]]}"
+        mode_note = f"SAM3 detected nothing, fell back to {notes[mode.split('→')[1]]}"
     else:
         mode_note = notes[mode]
     ctx.state["_last_summary"] = (
-        f"实例分割：{len(instances)} 个实例（{mode_note}，点覆盖率 {covered:.0%}）")
+        f"instance segmentation: {len(instances)} instances ({mode_note}, point coverage {covered:.0%})")
     ctx.state["_last_output"] = {
         "mode": mode, "num_instances": len(instances),
         "coverage": round(covered, 3),

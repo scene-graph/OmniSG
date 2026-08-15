@@ -96,7 +96,7 @@ def test_span_verify_removes_invalid_spans_and_evidence():
     ctx = span_verify(ctx)
     assert all(sp.end <= len(text) for sp in ctx.graph.nodes[0].grounding.spans)
     assert ctx.graph.edges[0].evidence is None
-    assert "移除" in ctx.state["_last_summary"]
+    assert "removed" in ctx.state["_last_summary"]
 
 
 def test_parse_mock_end_to_end():

@@ -79,7 +79,7 @@ def save_override(name: str, api_key: Optional[str] = None,
     if base_url:
         entry["base_url"] = base_url.strip().rstrip("/")
     p.parent.mkdir(parents=True, exist_ok=True)
-    header = "# 本地模型配置覆盖（由网页设置界面 / omnisg config 写入）。含明文 key，勿提交 git。\n"
+    header = "# Local model overrides (written by the web settings UI / omnisg config). Contains plaintext keys — do not commit.\n"
     p.write_text(header + yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
 
 
@@ -166,9 +166,10 @@ class LLMClient:
             env_vars = _ENV_VAR.findall(key_template)
             var = env_vars[0] if env_vars else "API key"
             raise RuntimeError(
-                f"模型 {self.entry['name']!r} 缺少 API key：环境变量 {var} 未设置。"
-                f"点击页面右上角「⚙ API」配置，或在项目根目录 .env 中写入 {var}=... "
-                f"后重启 omnisg serve；离线体验请选 mock 模型。"
+                f"Model {self.entry['name']!r} is missing an API key: env var {var} "
+                f"is not set. Configure it via the \"⚙ API\" panel (top right), or put "
+                f"{var}=... in .env at the project root and restart omnisg serve. "
+                f"For an offline demo, pick the mock model."
             )
         headers = {"Content-Type": "application/json"}
         if api_key:
@@ -177,8 +178,32 @@ class LLMClient:
 
     def _post_chat(self, payload: dict, timeout: Optional[float] = None) -> httpx.Response:
         base_url, headers = self._endpoint()
-        resp = httpx.post(f"{base_url}/chat/completions", json=payload,
-                          headers=headers, timeout=timeout or self.timeout)
+        deadline = timeout or self.timeout
+        # 硬性总时长截止：httpx 的 read 超时按"字节间隔"计时，滴流响应的
+        # 中转服务会让请求无限挂起（vision 大请求尤其常见）。把请求放进
+        # 守护线程，超过总限时直接放弃并给出明确错误。
+        box: dict = {}
+
+        def _do():
+            try:
+                box["resp"] = httpx.post(f"{base_url}/chat/completions", json=payload,
+                                         headers=headers, timeout=deadline)
+            except Exception as exc:
+                box["exc"] = exc
+
+        worker = threading.Thread(target=_do, daemon=True)
+        worker.start()
+        worker.join(deadline + 15)
+        if worker.is_alive():
+            raise RuntimeError(
+                f"Model {self.entry['name']!r}: request to {base_url} exceeded the "
+                f"{deadline:.0f}s total deadline and was abandoned (the endpoint is "
+                f"likely queuing or drip-feeding vision requests). Try a faster "
+                f"endpoint, or the mock model for offline runs."
+            )
+        if "exc" in box:
+            raise box["exc"]
+        resp = box["resp"]
         if resp.status_code in (401, 403):
             hint = ""
             try:
@@ -186,9 +211,10 @@ class LLMClient:
             except Exception:
                 pass
             raise RuntimeError(
-                f"模型 {self.entry['name']!r} 的 API key 被 {base_url} 拒绝"
-                f"（HTTP {resp.status_code}）。{hint} —— 若你的 key 来自第三方中转服务，"
-                f"请在「⚙ API」设置中把该模型的 base_url 改成中转服务的地址。"
+                f"Model {self.entry['name']!r}: API key rejected by {base_url} "
+                f"(HTTP {resp.status_code}). {hint} — if your key is from a "
+                f"third-party proxy, set this model's base_url to the proxy address "
+                f"in the \"⚙ API\" settings."
             )
         resp.raise_for_status()
         return resp
@@ -204,8 +230,8 @@ class LLMClient:
         if self.entry["provider"] == "mock":
             return _mock_dispatch(user, images)
         if images and "vision" not in self.entry.get("capabilities", []):
-            raise RuntimeError(f"模型 {self.entry['name']!r} 不具备 vision 能力，"
-                               f"请在页面右上角切换为支持图像的模型")
+            raise RuntimeError(f"Model {self.entry['name']!r} has no vision capability; "
+                               f"switch to a vision-capable model (top right)")
         if images:
             content: list = [{"type": "text", "text": user}]
             for path in images:
@@ -229,14 +255,14 @@ class LLMClient:
     def ping(self) -> dict:
         """Cheap connectivity check for the settings UI. Returns {ok, message}."""
         if self.entry["provider"] == "mock":
-            return {"ok": True, "message": "mock 模型无需配置"}
+            return {"ok": True, "message": "mock model needs no configuration"}
         try:
             self._post_chat({
                 "model": self.entry["model_id"],
                 "messages": [{"role": "user", "content": "ping"}],
                 "max_tokens": 1,
             }, timeout=20.0)
-            return {"ok": True, "message": "连接成功"}
+            return {"ok": True, "message": "connection OK"}
         except Exception as exc:
             return {"ok": False, "message": str(exc)[:400]}
 

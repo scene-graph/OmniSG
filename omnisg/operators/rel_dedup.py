@@ -86,14 +86,14 @@ def rel_dedup(ctx: PipelineContext) -> PipelineContext:
     before = len(raw["relations"])
     kept, merged, inverse_dropped = dedup_relations(raw["relations"])
     raw["relations"] = kept
-    parts = [f"去冗余：{before} → {len(kept)} 条关系"]
+    parts = [f"dedup: {before} → {len(kept)} relations"]
     detail = []
     if merged:
-        detail.append(f"同义/重复合并 {merged}")
+        detail.append(f"merged {merged} synonym/duplicate")
     if inverse_dropped:
-        detail.append(f"逆关系去重 {inverse_dropped}")
+        detail.append(f"dropped {inverse_dropped} inverse duplicate")
     if detail:
-        parts.append("（" + "、".join(detail) + "）")
+        parts.append(" (" + ", ".join(detail) + ")")
     ctx.state["_last_summary"] = "".join(parts)
     ctx.state["_last_output"] = {"relations": kept}
     return ctx

@@ -48,6 +48,6 @@ def vlm_triplet(ctx: PipelineContext) -> PipelineContext:
     entities = raw.get("entities", [])
     relations = raw.get("relations", [])
     ctx.state["raw_parse"] = {"entities": entities, "relations": relations}
-    ctx.state["_last_summary"] = f"识别 {len(entities)} 个对象、{len(relations)} 条候选关系"
+    ctx.state["_last_summary"] = f"detected {len(entities)} objects, {len(relations)} candidate relations"
     ctx.state["_last_output"] = ctx.state["raw_parse"]
     return ctx

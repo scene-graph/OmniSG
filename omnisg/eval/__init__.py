@@ -57,12 +57,12 @@ def evaluate(pred: GraphsInput, gt: GraphsInput, *,
                      else list(other_metrics))
     for proto in protocols:
         if proto not in ALL_PROTOCOLS:
-            raise ValueError(f"未知协议 {proto!r}（可选 {ALL_PROTOCOLS}）")
+            raise ValueError(f"unknown protocol {proto!r} (available: {ALL_PROTOCOLS})")
 
     preds = _load_graphs(pred)
     gts = _load_graphs(gt)
     if len(preds) != len(gts):
-        raise ValueError(f"pred 与 gt 样本数不一致：{len(preds)} vs {len(gts)}")
+        raise ValueError(f"pred/gt sample count mismatch: {len(preds)} vs {len(gts)}")
     matcher = LabelMatcher(match, soft_threshold=soft_threshold)
     if isinstance(vocab, str):
         vocab = json.loads(Path(vocab).read_text(encoding="utf-8"))
@@ -195,15 +195,15 @@ _METRIC_NAMES = {"recall": "Recall@K",
 def report_to_markdown(report: dict) -> str:
     cfg = report["config"]
     lines = ["# OmniSG 评测报告", "",
-             f"- 样本数: {cfg['samples']} · match: {cfg['match_mode']}"
-             f" · IoU 阈值: {cfg['iou_threshold']}"
-             + (" · closed-vocab 词表 ✓" if cfg.get("closed_vocab") else "")]
+             f"- samples: {cfg['samples']} · match: {cfg['match_mode']}"
+             f" · IoU threshold: {cfg['iou_threshold']}"
+             + (" · closed-vocab ✓" if cfg.get("closed_vocab") else "")]
     for note in cfg.get("notes", []):
         lines.append(f"- ⚠ {note}")
     k_labels = [str(k) for k in cfg["ks"]] + ["all"]
     for proto, entry in report.get("protocols", {}).items():
         lines += ["", f"## {proto}", "",
-                  "| 指标 | " + " | ".join(f"@{kl}" for kl in k_labels) + " |",
+                  "| Metric | " + " | ".join(f"@{kl}" for kl in k_labels) + " |",
                   "|" + "---|" * (len(k_labels) + 1)]
         for key, values in entry.items():
             row = [str(values.get(kl, "–")) for kl in k_labels]

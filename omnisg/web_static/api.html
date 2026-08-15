@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,8 +33,8 @@
     </a>
   </div>
   <div class="top-right">
-    <a class="nav-link" href="./">&larr; 解析</a>
-    <a class="nav-link" href="eval.html">评测</a>
+    <a class="nav-link" href="./">&larr; Parse</a>
+    <a class="nav-link" href="eval.html">Evaluation</a>
     <span class="badge">API · DOCS</span>
   </div>
 </header>
@@ -42,85 +42,85 @@
 <main>
   <!-- 安装 -->
   <section class="card">
-    <div class="card-head"><span class="card-title">1 · 安装</span>
-      <span class="hint">conda 环境 + pip 可编辑安装；文本 pipeline 仅需 API key，本地分割需 [image] 依赖与权重</span></div>
-    <pre class="doc-code"># 环境（Python 3.10+）
+    <div class="card-head"><span class="card-title">1 · Install</span>
+      <span class="hint">conda environment + pip editable install; the text pipeline only needs an API key, local segmentation needs the [image] extras and weights</span></div>
+    <pre class="doc-code"># Environment (Python 3.10+)
 conda create -n omnisg python=3.10 && conda activate omnisg
-pip install -e ".[image]"        # [image] = torch/transformers（SAM 本地分割）；只跑文本可省略
+pip install -e ".[image]"        # [image] = torch/transformers (local SAM segmentation); skip for text-only
 
-# 模型 key：复制模板并填入（.env 会被自动加载）
+# Model keys: copy the template and fill it in (.env is loaded automatically)
 cp .env.example .env             # OPENAI_API_KEY / DASHSCOPE_API_KEY / HF_TOKEN
 
-# 本地分割权重（可选，按需）
-omnisg models download sam2      # SAM 2.1 → checkpoints/sam2/（约 1.7GB）
-omnisg models download sam3      # SAM 3   → checkpoints/sam3/（约 6.4GB，需在 HF 同意许可 + HF_TOKEN）
+# Local segmentation weights (optional, as needed)
+omnisg models download sam2      # SAM 2.1 → checkpoints/sam2/ (~1.7GB)
+omnisg models download sam3      # SAM 3   → checkpoints/sam3/ (~6.4GB, accept the license on HF + HF_TOKEN)
 
-# 启动 Web demo
+# Start the Web demo
 omnisg serve                     # → http://127.0.0.1:8230</pre>
   </section>
 
   <!-- CLI -->
   <section class="card">
-    <div class="card-head"><span class="card-title">2 · CLI 指令</span>
-      <span class="hint">所有能力均可脱离网页使用；Web 与 CLI 由同一套实现驱动，数字一致</span></div>
+    <div class="card-head"><span class="card-title">2 · CLI commands</span>
+      <span class="hint">Every capability works without the web UI; Web and CLI are driven by the same implementation, so numbers match</span></div>
     <table class="rtable">
-      <tr><th>指令</th><th>作用</th></tr>
-      <tr><td class="mono">omnisg parse &lt;输入&gt;</td><td>解析文本/图像为场景图 JSON</td></tr>
-      <tr><td class="mono">omnisg eval &lt;pred&gt; &lt;gt&gt;</td><td>评测（四协议 × R@K / No Graph Constraint / Mean Recall / Top@K Acc + 其他指标）</td></tr>
-      <tr><td class="mono">omnisg serve</td><td>启动 Web demo（--port，默认 8230）</td></tr>
-      <tr><td class="mono">omnisg models</td><td>列出模型注册表（key 掩码显示）</td></tr>
-      <tr><td class="mono">omnisg models download</td><td>下载本地分割权重（sam2 / sam3）</td></tr>
-      <tr><td class="mono">omnisg config</td><td>配置模型 key / base_url / 测试连通</td></tr>
+      <tr><th>Command</th><th>Purpose</th></tr>
+      <tr><td class="mono">omnisg parse &lt;input&gt;</td><td>Parse text/images into scene graph JSON</td></tr>
+      <tr><td class="mono">omnisg eval &lt;pred&gt; &lt;gt&gt;</td><td>Evaluation (four protocols × R@K / No Graph Constraint / Mean Recall / Top@K Acc + other metrics)</td></tr>
+      <tr><td class="mono">omnisg serve</td><td>Start the Web demo (--port, default 8230)</td></tr>
+      <tr><td class="mono">omnisg models</td><td>List the model registry (keys shown masked)</td></tr>
+      <tr><td class="mono">omnisg models download</td><td>Download local segmentation weights (sam2 / sam3)</td></tr>
+      <tr><td class="mono">omnisg config</td><td>Configure model API key / base_url / test connectivity</td></tr>
     </table>
-    <pre class="doc-code"># 解析 ---------------------------------------------------------------
+    <pre class="doc-code"># Parse --------------------------------------------------------------
 omnisg parse "A young girl is feeding pigeons in the park." --model gpt-4o
-omnisg parse photo.jpg -o out.json --model qwen2.5-vl-72b     # 图像 → 场景图
-omnisg parse notes.txt --config my.yaml                       # 指定配置文件
-#   --model    模型注册表中的名字（configs/models.yaml）
-#   --modality 手动指定模态（默认自动检测）
-#   -o         输出 JSON 路径（默认打印到 stdout）
+omnisg parse photo.jpg -o out.json --model qwen2.5-vl-72b     # image → scene graph
+omnisg parse notes.txt --config my.yaml                       # use a specific config file
+#   --model    name from the model registry (configs/models.yaml)
+#   --modality set the modality manually (auto-detected by default)
+#   -o         output JSON path (prints to stdout by default)
 
-# 评测 ---------------------------------------------------------------
-omnisg eval pred.json gt.json                                 # 默认：全协议 × 全指标
+# Evaluation ----------------------------------------------------------
+omnisg eval pred.json gt.json                                 # default: all protocols × all metrics
 omnisg eval pred.json gt.json --protocols sgdet,predcls --ks 10,50
 omnisg eval pred.json gt.json --match closed --vocab vocab.json --iou 0.5
-omnisg eval pred.json gt.json --report report.md              # .json/.md/.csv 按后缀
-#   --protocols        sgdet,sgcls,predcls,phrase（默认全部）
+omnisg eval pred.json gt.json --report report.md              # .json/.md/.csv by extension
+#   --protocols        sgdet,sgcls,predcls,phrase (all by default)
 #   --triplet-metrics  recall,ng_recall,mean_recall,topk_accuracy
 #   --other-metrics    predicate,nodes,grounding
 #   --match            closed | exact | synset | soft
-#   --ks / --iou       Recall@K 的 K 值 / 定位协议 IoU 阈值
-#   --vocab            closed-vocab 词表 {"labels": [...], "predicates": [...]}
+#   --ks / --iou       K values for Recall@K / IoU threshold for localization protocols
+#   --vocab            closed-vocab vocabulary {"labels": [...], "predicates": [...]}
 
-# 模型配置 -----------------------------------------------------------
-omnisg config                                                 # 查看全部模型状态
-omnisg config gpt-4o --key sk-xxx --test                      # 填 key 并测试连通
-omnisg config gpt-4o --base-url https://my-proxy.com/v1       # 第三方中转 / 本地端点</pre>
+# Model config --------------------------------------------------------
+omnisg config                                                 # show status of all models
+omnisg config gpt-4o --key sk-xxx --test                      # set the API key and test connectivity
+omnisg config gpt-4o --base-url https://my-proxy.com/v1       # third-party proxy / local endpoint</pre>
   </section>
 
   <!-- SDK -->
   <section class="card">
     <div class="card-head"><span class="card-title">3 · Python SDK</span>
-      <span class="hint">不经 HTTP，直接调用内核；适合批处理与下游集成</span></div>
+      <span class="hint">Calls the core directly without HTTP; suited for batch processing and downstream integration</span></div>
     <pre class="doc-code">from omnisg import parse
 
-# 解析：自动检测模态、自动编排 pipeline
+# Parse: auto-detects the modality, auto-orchestrates the pipeline
 graph = parse("A young girl is feeding pigeons in the park.", model="gpt-4o")
 graph = parse("photo.jpg", model="qwen2.5-vl-72b")
 graph = parse("photo.jpg", config={"operators": {"image": {"ground": "sam3_cascade"}}})
 
-graph.nodes, graph.edges          # pydantic 对象，结构化访问
-graph.to_json("out.json")         # 统一 SceneGraph JSON（评测/前端通用格式）
+graph.nodes, graph.edges          # pydantic objects, structured access
+graph.to_json("out.json")         # unified SceneGraph JSON (shared by evaluation/frontend)
 
-# 评测：与 Web / CLI 同一实现
+# Evaluation: same implementation as Web / CLI
 from omnisg.eval import evaluate, report_to_markdown
 report = evaluate("pred.json", "gt.json",
-                  protocols=["sgdet", "predcls"],   # 或 "all"
+                  protocols=["sgdet", "predcls"],   # or "all"
                   match="synset", ks=[20, 50, 100], iou_threshold=0.5)
 print(report["protocols"]["sgdet"]["recall"]["50"])
 print(report_to_markdown(report))
 
-# 数据集转换：GQA → 统一格式（其他数据集同理各写一个 converter）
+# Dataset conversion: GQA → unified format (write one converter per dataset, same pattern)
 from omnisg.eval.converters import gqa_to_graphs
 ids, graphs = gqa_to_graphs("datasets/GQA/val_sceneGraphs.json", sample=30)</pre>
   </section>
@@ -128,26 +128,26 @@ ids, graphs = gqa_to_graphs("datasets/GQA/val_sceneGraphs.json", sample=30)</pre
   <!-- REST -->
   <section class="card">
     <div class="card-head"><span class="card-title">4 · REST API</span>
-      <span class="hint">omnisg serve 暴露的 HTTP 接口（本地 demo 用；公网部署需自行加鉴权并禁用 settings 端点）</span></div>
+      <span class="hint">HTTP endpoints exposed by omnisg serve (local demo use; for public deployment add your own auth and disable the settings endpoints)</span></div>
     <table class="rtable">
-      <tr><th>端点</th><th>说明</th></tr>
-      <tr><td class="mono">POST /api/jobs</td><td>创建文本解析 job：{"text": "...", "model": "gpt-4o"} → {"job_id"}</td></tr>
-      <tr><td class="mono">POST /api/jobs/upload</td><td>创建图像 job：multipart（file, model, ground=vlm_box_ground|sam2_box_ground|sam3_cascade）</td></tr>
-      <tr><td class="mono">GET /api/jobs/{id}</td><td>job 状态 + pipeline 各步骤进度/摘要</td></tr>
-      <tr><td class="mono">GET /api/jobs/{id}/result</td><td>统一 SceneGraph JSON（+ modality / input_url）</td></tr>
-      <tr><td class="mono">GET /api/jobs/{id}/artifacts/{step}</td><td>某步骤的中间结果</td></tr>
-      <tr><td class="mono">GET /api/models</td><td>模型注册表清单（供下拉框）</td></tr>
-      <tr><td class="mono">GET /api/operators</td><td>grounding 算子清单与就绪状态</td></tr>
-      <tr><td class="mono">POST /api/eval</td><td>评测：{pred, gt, protocols, triplet_metrics, other_metrics, match, ks, iou_threshold, vocab}</td></tr>
-      <tr><td class="mono">GET/POST /api/settings/*</td><td>模型 key / base_url 配置与连通测试（仅本地）</td></tr>
+      <tr><th>Endpoint</th><th>Description</th></tr>
+      <tr><td class="mono">POST /api/jobs</td><td>Create a text parse job: {"text": "...", "model": "gpt-4o"} → {"job_id"}</td></tr>
+      <tr><td class="mono">POST /api/jobs/upload</td><td>Create an image job: multipart (file, model, ground=vlm_box_ground|sam2_box_ground|sam3_cascade)</td></tr>
+      <tr><td class="mono">GET /api/jobs/{id}</td><td>Job status + per-step pipeline progress/summary</td></tr>
+      <tr><td class="mono">GET /api/jobs/{id}/result</td><td>Unified SceneGraph JSON (+ modality / input_url)</td></tr>
+      <tr><td class="mono">GET /api/jobs/{id}/artifacts/{step}</td><td>Intermediate result of a given step</td></tr>
+      <tr><td class="mono">GET /api/models</td><td>Model registry list (for dropdowns)</td></tr>
+      <tr><td class="mono">GET /api/operators</td><td>Grounding operator list and readiness status</td></tr>
+      <tr><td class="mono">POST /api/eval</td><td>Evaluation: {pred, gt, protocols, triplet_metrics, other_metrics, match, ks, iou_threshold, vocab}</td></tr>
+      <tr><td class="mono">GET/POST /api/settings/*</td><td>Model API key / base_url config and connectivity test (local only)</td></tr>
     </table>
-    <pre class="doc-code"># 例：curl 走完一次图像解析
+    <pre class="doc-code"># Example: full image parse via curl
 JOB=$(curl -s -X POST localhost:8230/api/jobs/upload \
       -F "file=@photo.jpg" -F "model=gpt-4o" -F "ground=sam3_cascade" | jq -r .job_id)
-curl -s localhost:8230/api/jobs/$JOB            # 轮询直到 status == "done"
+curl -s localhost:8230/api/jobs/$JOB            # poll until status == "done"
 curl -s localhost:8230/api/jobs/$JOB/result > graph.json
 
-# 例：curl 评测
+# Example: evaluation via curl
 curl -s -X POST localhost:8230/api/eval -H "Content-Type: application/json" \
      -d @- &lt;&lt;EOF
 {"pred": $(cat pred.json), "gt": $(cat gt.json), "protocols": ["predcls"], "ks": [20, 50]}
@@ -156,21 +156,21 @@ EOF</pre>
 
   <!-- 配置文件 -->
   <section class="card">
-    <div class="card-head"><span class="card-title">5 · 配置文件</span>
-      <span class="hint">三个文件各司其职，均可热生效（改完下一个 job 即用新值）</span></div>
+    <div class="card-head"><span class="card-title">5 · Config files</span>
+      <span class="hint">Three files with distinct roles; all take effect hot (the next job uses the new values)</span></div>
     <table class="rtable">
-      <tr><th>文件</th><th>作用</th></tr>
-      <tr><td class="mono">configs/config.yaml</td><td>全局行为：grounding_batch / refine_batch（精确 vs 省钱模式）、operators.image.ground（算子切换）、sam2/sam3 的 device 与权重目录；video 段（max_frames 关键帧数、sampling 自适应/均匀采样、gap_tolerance 关系缺口容忍、propagate_stride/mask_stride 稠密传播开销）；pointcloud 段（seg 分割后端 auto/gt/sam3/geometric、ring_views/top_views 渲染视角、label_votes 命名投票数、semantic_relations 语义精化开关）</td></tr>
-      <tr><td class="mono">configs/models.yaml</td><td>模型注册表：加模型 = 加一条记录（name / provider / base_url / model_id / api_key / capabilities）</td></tr>
-      <tr><td class="mono">.env</td><td>密钥：OPENAI_API_KEY / DASHSCOPE_API_KEY / HF_TOKEN（自动加载，勿提交 git）</td></tr>
+      <tr><th>File</th><th>Purpose</th></tr>
+      <tr><td class="mono">configs/config.yaml</td><td>Global behavior: grounding_batch / refine_batch (precise vs budget mode), operators.image.ground (operator switch), sam2/sam3 device and weights directory; video section (max_frames keyframe count, sampling adaptive/uniform sampling, gap_tolerance relation gap tolerance, propagate_stride/mask_stride dense propagation cost); pointcloud section (seg segmentation backend auto/gt/sam3/geometric, ring_views/top_views render viewpoints, label_votes naming vote count, semantic_relations semantic refinement toggle)</td></tr>
+      <tr><td class="mono">configs/models.yaml</td><td>Model registry: adding a model = adding one entry (name / provider / base_url / model_id / api_key / capabilities)</td></tr>
+      <tr><td class="mono">.env</td><td>API keys: OPENAI_API_KEY / DASHSCOPE_API_KEY / HF_TOKEN (loaded automatically, never commit to git)</td></tr>
     </table>
-    <p class="hint" style="margin:0">网页「⚙ API」界面与 <code>omnisg config</code> 写入的覆盖存于 <code>configs/models.local.yaml</code>（含明文 key，已 gitignore）。</p>
+    <p class="hint" style="margin:0">Overrides written by the web "⚙ API" panel and <code>omnisg config</code> are stored in <code>configs/models.local.yaml</code> (contains plaintext keys, gitignored).</p>
   </section>
 </main>
 
 <footer class="foot">
-  <span>OmniSG v0.1 · API 文档</span>
-  <span><a class="nav-link" href="./">解析</a> · <a class="nav-link" href="eval.html">评测</a></span>
+  <span>OmniSG v0.1 · API Docs</span>
+  <span><a class="nav-link" href="./">Parse</a> · <a class="nav-link" href="eval.html">Evaluation</a></span>
 </footer>
 </body>
 </html>

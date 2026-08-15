@@ -56,6 +56,6 @@ def llm_parse(ctx: PipelineContext) -> PipelineContext:
     entities = raw.get("entities", [])
     relations = raw.get("relations", [])
     ctx.state["raw_parse"] = {"entities": entities, "relations": relations}
-    ctx.state["_last_summary"] = f"抽取 {len(entities)} 个实体、{len(relations)} 条关系"
+    ctx.state["_last_summary"] = f"extracted {len(entities)} entities, {len(relations)} relations"
     ctx.state["_last_output"] = ctx.state["raw_parse"]
     return ctx

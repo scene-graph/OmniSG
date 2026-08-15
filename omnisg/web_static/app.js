@@ -44,16 +44,16 @@ let selectedFile = null;
 let inputMode = "text"; // 输入模态标签：text | image
 
 const MODE_HINTS = {
-  text: "粘贴任意描述性文本，OmniSG 会解析出实体、关系与原文定位",
-  image: "上传一张图像，OmniSG 会识别对象、关系并框出每个对象的位置",
-  video: "上传一段视频，OmniSG 会解析出对象、随时间变化的关系与时间区间",
-  pointcloud: "上传彩色点云（.ply/.pcd），OmniSG 会分割 3D 实例、命名并推断空间关系",
+  text: "Paste any descriptive text — OmniSG extracts entities, relations, and source spans",
+  image: "Upload an image — OmniSG detects objects, relations, and localizes each object",
+  video: "Upload a video — OmniSG extracts objects, time-varying relations, and time ranges",
+  pointcloud: "Upload a colored point cloud (.ply/.pcd) — OmniSG segments 3D instances, names them, and infers spatial relations",
 };
 
 const MODE_MEDIA = {
-  image: { accept: "image/*", drop: "将图像拖到这里，或 ", pick: "选择图像" },
-  video: { accept: "video/*", drop: "将视频拖到这里，或 ", pick: "选择视频" },
-  pointcloud: { accept: ".ply,.pcd", drop: "将点云拖到这里，或 ", pick: "选择点云" },
+  image: { accept: "image/*", drop: "Drop an image here, or ", pick: "choose an image" },
+  video: { accept: "video/*", drop: "Drop a video here, or ", pick: "choose a video" },
+  pointcloud: { accept: ".ply,.pcd", drop: "Drop a point cloud here, or ", pick: "choose a file" },
 };
 
 function setInputMode(mode) {
@@ -81,7 +81,7 @@ async function loadModels() {
   for (const m of models) {
     const opt = document.createElement("option");
     opt.value = m.name;
-    opt.textContent = m.name + (m.default ? " ·默认" : "");
+    opt.textContent = m.name + (m.default ? " · default" : "");
     if (m.default) opt.selected = true;
     sel.appendChild(opt);
   }
@@ -96,7 +96,7 @@ function renderSamples() {
     SAMPLES.forEach((s, i) => {
       const b = document.createElement("button");
       b.className = "chip";
-      b.textContent = `示例 ${i + 1}`;
+      b.textContent = `Sample ${i + 1}`;
       b.title = s;
       b.onclick = () => { $("#input").value = s; };
       box.appendChild(b);
@@ -135,10 +135,10 @@ async function loadOperators() {
   for (const op of ops.image.ground) {
     const opt = document.createElement("option");
     opt.value = op.name;
-    opt.textContent = op.label + (op.default ? " ·默认" : "");
+    opt.textContent = op.label + (op.default ? " · default" : "");
     if (!op.available) {
       opt.disabled = true;
-      opt.textContent += "（未就绪）";
+      opt.textContent += " (not ready)";
       opt.title = op.hint;
     }
     if (op.default && op.available) opt.selected = true;
@@ -159,9 +159,9 @@ async function loadMediaExamples() {
 async function runParse() {
   const text = $("#input").value.trim();
   if (inputMode !== "text" && !selectedFile) {
-    showError({ video: "请先选择或拖入一段视频",
-                pointcloud: "请先选择或拖入一个点云文件（.ply/.pcd）" }[inputMode]
-              || "请先选择或拖入一张图像");
+    showError({ video: "Select or drop a video first",
+                pointcloud: "Select or drop a point cloud file (.ply/.pcd) first" }[inputMode]
+              || "Select or drop an image first");
     $("#progress").classList.remove("hidden");
     return;
   }
@@ -226,7 +226,7 @@ function renderSteps(steps) {
     const li = document.createElement("li");
     li.className = `step ${s.status}`;
     li.innerHTML = `<span class="dot"></span><span class="op">${esc(s.id)} · ${esc(s.op)}</span>
-      <span class="summary">${esc(s.summary || (s.status === "running" ? "运行中…" : ""))}</span>`;
+      <span class="summary">${esc(s.summary || (s.status === "running" ? "running…" : ""))}</span>`;
     ol.appendChild(li);
   }
 }
@@ -266,9 +266,9 @@ function renderResult(res) {
 
   const modality = res.modality;
   $("#source-label").textContent =
-    { image: "SOURCE · 图像", video: "SOURCE · 视频",
-      pointcloud: "SOURCE · 点云（拖动旋转 / 滚轮缩放 / 点击实例联动）" }[modality]
-    || "SOURCE · 原文";
+    { image: "SOURCE · image", video: "SOURCE · video",
+      pointcloud: "SOURCE · point cloud (drag to rotate / scroll to zoom / click an instance)" }[modality]
+    || "SOURCE · text";
   $("#text-view").classList.toggle("hidden", modality !== "text");
   $("#image-view").classList.toggle("hidden", modality !== "image");
   $("#video-view").classList.toggle("hidden", modality !== "video");
@@ -305,7 +305,7 @@ async function renderPointcloud(res, graph) {
   const view = $("#pc-view");
   view.innerHTML = "";
   disposePc();
-  if (!res.pc_url) { view.textContent = "无点云 artifacts"; return; }
+  if (!res.pc_url) { view.textContent = "No point-cloud artifacts"; return; }
   let bufs;
   try {
     bufs = await Promise.all(["points.bin", "colors.bin", "instances.bin"].map(
@@ -314,7 +314,7 @@ async function renderPointcloud(res, graph) {
         if (!r.ok) throw new Error(n);
         return r.arrayBuffer();
       }));
-  } catch (e) { view.textContent = `点云 artifacts 加载失败（${e.message}）`; return; }
+  } catch (e) { view.textContent = `Failed to load point-cloud artifacts (${e.message})`; return; }
   let facesBuf = null; // 有三角面 → 实心 mesh 渲染（3RScan 标注 PLY 本质是 mesh）
   try {
     const r = await fetch(`${res.pc_url}/faces.bin`);
@@ -357,16 +357,16 @@ async function renderPointcloud(res, graph) {
   const bar = document.createElement("div");
   bar.className = "pc-bar";
   bar.innerHTML =
-    (hasMesh ? `<div class="seg-toggle" role="group" aria-label="渲染方式">
-      <button data-pc-render="mesh" class="on">实心</button>
-      <button data-pc-render="points">点云</button></div>` : "") +
-    `<div class="seg-toggle" role="group" aria-label="点云着色">
-      <button data-pc-color="inst">实例色</button>
-      <button data-pc-color="orig">原色</button></div>
-    <div class="seg-toggle" role="group" aria-label="OBB 显示">
+    (hasMesh ? `<div class="seg-toggle" role="group" aria-label="Render mode">
+      <button data-pc-render="mesh" class="on">solid</button>
+      <button data-pc-render="points">points</button></div>` : "") +
+    `<div class="seg-toggle" role="group" aria-label="Point-cloud coloring">
+      <button data-pc-color="inst">instance</button>
+      <button data-pc-color="orig">original</button></div>
+    <div class="seg-toggle" role="group" aria-label="OBB visibility">
       <button data-pc-obb="on" class="on">OBB</button>
-      <button data-pc-obb="off">隐藏框</button></div>
-    <span class="hint">${n.toLocaleString()} 点 · ${graph.nodes.length} 实例</span>`;
+      <button data-pc-obb="off">hide boxes</button></div>
+    <span class="hint">${n.toLocaleString()} pts · ${graph.nodes.length} instances</span>`;
   view.appendChild(bar);
 
   const width = view.clientWidth ? view.clientWidth - 20 : 620;
@@ -677,7 +677,7 @@ function buildTimeline(container, graph, dur, vid) {
   // ① 实体泳道：track 反推的在场区间（span_recalibrate）
   const tracked = graph.nodes.filter((n) => n.grounding?.type === "video_track" && n.grounding.time_range);
   if (tracked.length) {
-    addHead("TIMELINE · 实体在场区间");
+    addHead("TIMELINE · entity presence");
     for (const n of tracked) {
       const tr = n.grounding.time_range;
       const left = Math.min(99, (tr[0] / dur) * 100);
@@ -697,7 +697,7 @@ function buildTimeline(container, graph, dur, vid) {
     }
   }
   // ② 关系泳道
-  addHead("TIMELINE · 关系时间区间");
+  addHead("TIMELINE · relation time ranges");
   for (const e of graph.edges) {
     const tr = e.time_range || [0, dur];
     const left = Math.min(99, (tr[0] / dur) * 100);
@@ -899,7 +899,7 @@ function renderImage(inputUrl, graph) {
   wrap.className = "img-wrap";
   const img = document.createElement("img");
   img.src = inputUrl;
-  img.alt = "输入图像";
+  img.alt = "input image";
   wrap.appendChild(img);
   view.appendChild(wrap);
 
@@ -1120,8 +1120,8 @@ function selectEdge(edgeId) {
     `<span class="swatch" style="background:${colorById[edge.object]}"></span>` +
     `<span class="dlabel">${esc(obj?.label || edge.object)}</span>` +
     `<span class="dmeta">${esc(edgeId)} · conf ${edge.confidence.toFixed(2)}</span>` +
-    (!ev && graphData.meta.modality === "text" ? `<span class="warn">无原文依据 span</span>` : "") +
-    `<span class="flex-gap"></span><button class="ghost" onclick="clearSelection()">清除</button>`;
+    (!ev && graphData.meta.modality === "text" ? `<span class="warn">no supporting source span</span>` : "") +
+    `<span class="flex-gap"></span><button class="ghost" onclick="clearSelection()">Clear</button>`;
   detail.classList.remove("hidden");
 }
 window.selectEdge = selectEdge;
@@ -1147,8 +1147,8 @@ function selectNode(nodeId) {
     (node.raw_label ? `<span class="dmeta">raw: ${esc(node.raw_label)}</span>` : "") +
     node.attributes.map((a) => `<span class="attr">${esc(a)}</span>`).join("") +
     `<span class="dmeta">${esc(nodeId)} · ${spans} span${spans === 1 ? "" : "s"} · conf ${node.confidence.toFixed(2)}</span>` +
-    (node.grounding ? "" : `<span class="warn">未定位到原文</span>`) +
-    `<span class="flex-gap"></span><button class="ghost" onclick="clearSelection()">清除</button>`;
+    (node.grounding ? "" : `<span class="warn">not grounded in source</span>`) +
+    `<span class="flex-gap"></span><button class="ghost" onclick="clearSelection()">Clear</button>`;
   detail.classList.remove("hidden");
 }
 
@@ -1169,9 +1169,9 @@ function setSelectedFile(file) {
     const ok = inputMode === "pointcloud" ? isPc
       : file.type.startsWith(inputMode === "video" ? "video/" : "image/");
     if (!ok) {
-      showError({ video: "当前为视频模式，请选择 video/* 文件",
-                  pointcloud: "当前为 3D 模式，请选择 .ply / .pcd 点云文件" }[inputMode]
-                || "当前为图像模式，请选择 image/* 文件");
+      showError({ video: "Video mode expects a video/* file",
+                  pointcloud: "3D mode expects a .ply / .pcd point cloud" }[inputMode]
+                || "Image mode expects an image/* file");
       return;
     }
   }
@@ -1186,7 +1186,7 @@ function setSelectedFile(file) {
          ? `<span style="font-size:2rem">🧊</span>`
          : `<img src="${url}" alt="">`);
     chip.innerHTML = preview +
-      `<span>${esc(file.name)}</span><button title="移除" id="file-clear">✕</button>`;
+      `<span>${esc(file.name)}</span><button title="Remove" id="file-clear">✕</button>`;
     chip.classList.remove("hidden");
     hint.classList.add("hidden");
     chip.querySelector("#file-clear").onclick = () => setSelectedFile(null);
@@ -1221,7 +1221,7 @@ window.clearSelection = clearSelection;
 async function openSettings() {
   $("#settings").classList.remove("hidden");
   const list = $("#settings-list");
-  list.innerHTML = `<div class="hint">加载中…</div>`;
+  list.innerHTML = `<div class="hint">Loading…</div>`;
   const rows = await (await fetch("api/settings/models")).json();
   list.innerHTML = "";
   rows.forEach((m) => list.appendChild(settingsRow(m)));
@@ -1231,10 +1231,10 @@ function settingsRow(m) {
   const row = document.createElement("div");
   row.className = "mrow";
   const keyState = !m.key_required
-    ? `<span class="key-state on">无需 key</span>`
+    ? `<span class="key-state on">no key needed</span>`
     : m.key_set
-      ? `<span class="key-state on">已配置 ${esc(m.key_preview)}</span>`
-      : `<span class="key-state off">未配置 key${m.key_env ? " · " + esc(m.key_env) : ""}</span>`;
+      ? `<span class="key-state on">configured ${esc(m.key_preview)}</span>`
+      : `<span class="key-state off">no key set${m.key_env ? " · " + esc(m.key_env) : ""}</span>`;
   row.innerHTML = `
     <div class="mrow-head">
       <span class="mrow-name">${esc(m.name)}</span>
@@ -1243,10 +1243,10 @@ function settingsRow(m) {
     </div>
     ${m.provider === "mock" ? "" : `
     <div class="mrow-form">
-      <input type="password" class="in-key" placeholder="API key（留空则不修改）" autocomplete="off">
+      <input type="password" class="in-key" placeholder="API key (leave blank to keep current)" autocomplete="off">
       <input type="text" class="in-url" placeholder="base_url" value="${esc(m.base_url || "")}">
-      <button class="ghost b-save">保存</button>
-      <button class="ghost b-test">测试连接</button>
+      <button class="ghost b-save">Save</button>
+      <button class="ghost b-test">Test connection</button>
     </div>
     <div class="mrow-result hidden"></div>`}
   `;
@@ -1260,18 +1260,18 @@ function settingsRow(m) {
   row.querySelector(".b-save").onclick = async () => {
     const api_key = row.querySelector(".in-key").value.trim() || null;
     const base_url = row.querySelector(".in-url").value.trim() || null;
-    if (!api_key && !base_url) { show(false, "没有要保存的内容"); return; }
+    if (!api_key && !base_url) { show(false, "Nothing to save"); return; }
     const resp = await fetch("api/settings/save", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: m.name, api_key, base_url }),
     });
     if (!resp.ok) { show(false, await resp.text()); return; }
     const updated = await resp.json();
-    show(true, `已保存${updated.key_set ? " · key " + updated.key_preview : ""}，立即生效`);
+    show(true, `Saved${updated.key_set ? " · key " + updated.key_preview : ""}, effective immediately`);
     row.querySelector(".in-key").value = "";
   };
   row.querySelector(".b-test").onclick = async () => {
-    show(true, "测试中…");
+    show(true, "Testing…");
     const r = await (await fetch("api/settings/test", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: m.name }),
@@ -1347,11 +1347,11 @@ $("#label-mode").addEventListener("click", (ev) => {
 $("#copy-json").addEventListener("click", async () => {
   await navigator.clipboard.writeText(JSON.stringify(graphData, null, 2));
   const btn = $("#copy-json");
-  btn.textContent = "已复制 ✓";
-  setTimeout(() => { btn.textContent = "复制"; }, 1200);
+  btn.textContent = "Copied ✓";
+  setTimeout(() => { btn.textContent = "Copy"; }, 1200);
 });
 
-loadModels().catch((e) => showError("无法加载模型列表: " + e));
+loadModels().catch((e) => showError("Failed to load model list: " + e));
 loadOperators().catch(() => {});
 renderSamples();
 loadMediaExamples();

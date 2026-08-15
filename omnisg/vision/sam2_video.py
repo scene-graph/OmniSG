@@ -73,7 +73,7 @@ class VideoTracker:
 
         cap = cv2.VideoCapture(video_path)
         if not cap.isOpened():
-            raise ValueError(f"无法打开视频文件：{video_path}")
+            raise ValueError(f"cannot open video file: {video_path}")
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -97,7 +97,7 @@ class VideoTracker:
             idx += 1
         cap.release()
         if not frames:
-            raise ValueError(f"视频抽帧失败：{video_path}")
+            raise ValueError(f"failed to extract frames from video: {video_path}")
         self.frames_meta = meta          # dense_idx → {frame(abs), time}
         self.num_frames = len(frames)
         self.session = self.processor.init_video_session(

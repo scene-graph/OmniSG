@@ -126,9 +126,9 @@ def span_align(ctx: PipelineContext) -> PipelineContext:
         nodes=nodes,
         edges=edges,
     )
-    summary = f"grounding 成功 {grounded}/{len(nodes)} 节点"
+    summary = f"grounding succeeded for {grounded}/{len(nodes)} nodes"
     if dropped:
-        summary += f"，丢弃 {dropped} 条无效关系"
+        summary += f", dropped {dropped} invalid relations"
     ctx.state["_last_summary"] = summary
     ctx.state["_last_output"] = None  # final graph is the job result itself
     return ctx
