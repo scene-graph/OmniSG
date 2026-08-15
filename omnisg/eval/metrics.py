@@ -208,6 +208,81 @@ def _track_iou(gp, gg) -> Optional[float]:
     return spatial * t_iou if t_iou is not None else spatial
 
 
+def _clip_polygon(subject: list, clip: list) -> list:
+    """Sutherland–Hodgman：凸多边形裁剪（顶点逆时针）。"""
+    def inside(p, a, b):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0
+
+    def intersect(p1, p2, a, b):
+        dx1, dy1 = p2[0] - p1[0], p2[1] - p1[1]
+        dx2, dy2 = b[0] - a[0], b[1] - a[1]
+        denom = dx1 * dy2 - dy1 * dx2
+        if abs(denom) < 1e-12:
+            return p2
+        t = ((a[0] - p1[0]) * dy2 - (a[1] - p1[1]) * dx2) / denom
+        return (p1[0] + t * dx1, p1[1] + t * dy1)
+
+    output = subject
+    for i in range(len(clip)):
+        a, b = clip[i], clip[(i + 1) % len(clip)]
+        if not output:
+            return []
+        inp, output = output, []
+        for j in range(len(inp)):
+            cur, prev = inp[j], inp[j - 1]
+            if inside(cur, a, b):
+                if not inside(prev, a, b):
+                    output.append(intersect(prev, cur, a, b))
+                output.append(cur)
+            elif inside(prev, a, b):
+                output.append(intersect(prev, cur, a, b))
+    return output
+
+
+def _poly_area(poly: list) -> float:
+    if len(poly) < 3:
+        return 0.0
+    s = 0.0
+    for i in range(len(poly)):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % len(poly)]
+        s += x1 * y2 - x2 * y1
+    return abs(s) / 2
+
+
+def _obb_corners_2d(center, size, yaw: float) -> list:
+    """竖直 OBB 的 xy 平面四角（逆时针）。"""
+    import math
+
+    hx, hy = size[0] / 2, size[1] / 2
+    c, s = math.cos(yaw), math.sin(yaw)
+    corners = []
+    for dx, dy in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)):
+        corners.append((center[0] + dx * c - dy * s,
+                        center[1] + dx * s + dy * c))
+    return corners
+
+
+def _obb3d_iou(a, b) -> Optional[float]:
+    """竖直朝上（yaw-only）OBB 的 3D IoU：z 轴区间重叠 × 旋转矩形交面积。"""
+    if a is None or b is None:
+        return None
+    za = (a.center[2] - a.size[2] / 2, a.center[2] + a.size[2] / 2)
+    zb = (b.center[2] - b.size[2] / 2, b.center[2] + b.size[2] / 2)
+    z_inter = max(0.0, min(za[1], zb[1]) - max(za[0], zb[0]))
+    if z_inter <= 0:
+        return 0.0
+    yaw_a = (a.rotation or [0.0])[0]
+    yaw_b = (b.rotation or [0.0])[0]
+    poly = _clip_polygon(_obb_corners_2d(a.center, a.size, yaw_a),
+                         _obb_corners_2d(b.center, b.size, yaw_b))
+    inter = _poly_area(poly) * z_inter
+    va = max(a.size[0] * a.size[1] * a.size[2], 1e-9)
+    vb = max(b.size[0] * b.size[1] * b.size[2], 1e-9)
+    union = va + vb - inter
+    return inter / union if union > 0 else 0.0
+
+
 def _node_grounding_iou(pred_node, gt_node) -> Optional[float]:
     gp, gg = pred_node.grounding, gt_node.grounding
     if gp is None or gg is None or gp.type != gg.type:
@@ -220,6 +295,8 @@ def _node_grounding_iou(pred_node, gt_node) -> Optional[float]:
                          [s.model_dump() for s in gg.spans])
     if gp.type == "video_track":
         return _track_iou(gp, gg)
+    if gp.type == "pc_segment":
+        return _obb3d_iou(gp.bbox3d, gg.bbox3d)
     return None
 
 

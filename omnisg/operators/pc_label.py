@@ -74,6 +74,20 @@ def pc_label(ctx: PipelineContext) -> PipelineContext:
     if data is None or instances is None or not views:
         raise ValueError("pc_label requires pc + instances + views")
     cfg = ctx.config.get("pointcloud") or {}
+    # 上限研究模式：label_source=hint 直接采用分割阶段的提示（GT 模式 =
+    # semseg 标注名、sam3 模式 = 概念名），跳过 VLM——把命名误差从
+    # 分割/关系误差中剥离出来单独归因
+    if str(cfg.get("label_source", "vlm")) == "hint":
+        instances = ctx.state["instances"]
+        for inst in instances:
+            inst.update({"label": inst.get("hint") or "object",
+                         "raw_label": None, "attributes": [], "votes": 0})
+        ctx.state["_last_summary"] = (
+            f"instance naming: {len(instances)} instances from segmentation hints "
+            f"(label_source=hint, VLM skipped — upper-bound study mode)")
+        ctx.state["_last_output"] = {
+            "instances": [{"id": i["id"], "label": i["label"]} for i in instances]}
+        return ctx
     votes = int(cfg.get("label_votes", 3))
     pc_dir = Path(ctx.state["pc_dir"])
     instance_of_point = ctx.state["instance_of_point"]

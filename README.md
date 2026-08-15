@@ -132,9 +132,8 @@ omnisg/
 
 ## Roadmap
 
-- [x] M1 text · M2 image (SAM2/SAM3) · M3 evaluation · M4 video (dense tracking) · M5-a 3D point cloud
+- [x] M1 text · M2 image (SAM2/SAM3) · M3 evaluation · M4 video (dense tracking) · M5-a 3D point cloud · M5-c 3DSSG evaluation (converter + upper-bound study)
 - [ ] M5-b RGB-D sequences (ConceptGraphs-style back-projection, shares the 3D tail)
-- [ ] M5-c 3DSSG evaluation converter + upper-bound studies
 - [ ] VG-150 / PSG packaged ground truth, PyPI release, Dockerfile
 
 ## License

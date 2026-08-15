@@ -219,3 +219,50 @@ def test_hungarian_correspondence_beats_greedy():
                             iou_threshold=0.3)
     # 贪心会得到 {A: g1}（B 落空）；匈牙利应两对全配上
     assert corr == {"A": "g2", "B": "g1"}
+
+
+def test_obb3d_iou():
+    from omnisg.core.schema import Box3D
+    from omnisg.eval.metrics import _obb3d_iou
+
+    a = Box3D(center=[0, 0, 0.5], size=[2, 1, 1], rotation=[0.0])
+    assert _obb3d_iou(a, a) == pytest.approx(1.0)
+    # 平移一半：x 重叠 1/2 → IoU = 1/3
+    b = Box3D(center=[1, 0, 0.5], size=[2, 1, 1], rotation=[0.0])
+    assert _obb3d_iou(a, b) == pytest.approx(1 / 3, abs=1e-6)
+    # 旋转 90°（长宽互换的对称盒）：交为 1×1 → IoU = 1/3
+    import math
+    c = Box3D(center=[0, 0, 0.5], size=[2, 1, 1], rotation=[math.pi / 2])
+    assert _obb3d_iou(a, c) == pytest.approx(1 / 3, abs=1e-4)
+    # z 不相交 → 0
+    d = Box3D(center=[0, 0, 5.0], size=[2, 1, 1], rotation=[0.0])
+    assert _obb3d_iou(a, d) == 0.0
+
+
+import os as _os
+import pytest as _pytest
+
+
+@_pytest.mark.skipif(
+    not _os.path.isdir("examples/3D"), reason="3RScan example data not present")
+def test_dssg_converter_and_upper_bound():
+    """3DSSG GT 转换 + GT 分割上限模式：PredCls 下应有非零 recall。"""
+    from pathlib import Path
+
+    from omnisg import parse
+    from omnisg.eval import evaluate
+    from omnisg.eval.converters import dssg_to_graph
+
+    scan = next(p for p in sorted(Path("examples/3D").iterdir())
+                if p.is_dir() and (p / "labels.instances.annotated.v2.ply").exists())
+    gt = dssg_to_graph(str(scan))
+    assert len(gt.nodes) > 5 and len(gt.edges) > 5
+    assert all(n.grounding and n.grounding.type == "pc_segment" for n in gt.nodes)
+
+    pred = parse(str(scan / "labels.instances.annotated.v2.ply"), model="mock",
+                 config={"pointcloud": {"seg": "gt", "label_source": "hint",
+                                       "semantic_relations": False}})
+    report = evaluate(pred, gt, protocols=["predcls", "phrase"], match="synset")
+    # GT 分割 + GT 标签命名：节点对应应大部分成立，谓词规则命中非零
+    assert report["other"]["node_f1"] > 0.8
+    assert report["protocols"]["predcls"]["recall"]["all"] > 0.05
