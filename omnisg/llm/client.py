@@ -68,25 +68,85 @@ def _load_overrides() -> dict:
 
 def save_override(name: str, api_key: Optional[str] = None,
                   base_url: Optional[str] = None) -> None:
-    """Persist a per-model override (web settings UI / CLI). Empty values ignored."""
+    """Persist a per-model override (web settings UI / CLI). Empty values ignored.
+
+    对自定义模型直接改写其条目；对内置模型写入 overrides 段。"""
+    data = _load_local()
+    custom = next((m for m in data.get("custom_models") or []
+                   if m.get("name") == name), None)
+    if custom is not None:
+        if api_key:
+            custom["api_key"] = api_key.strip()
+        if base_url:
+            custom["base_url"] = base_url.strip().rstrip("/")
+    else:
+        entry = data.setdefault("overrides", {}).setdefault(name, {})
+        if api_key:
+            entry["api_key"] = api_key.strip()
+        if base_url:
+            entry["base_url"] = base_url.strip().rstrip("/")
+    _save_local(data)
+
+
+def _load_local() -> dict:
     p = Path(LOCAL_OVERRIDES_PATH)
-    data = {}
-    if p.exists():
-        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-    overrides = data.setdefault("overrides", {})
-    entry = overrides.setdefault(name, {})
-    if api_key:
-        entry["api_key"] = api_key.strip()
-    if base_url:
-        entry["base_url"] = base_url.strip().rstrip("/")
+    if not p.exists():
+        return {}
+    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+
+
+def _save_local(data: dict) -> None:
+    p = Path(LOCAL_OVERRIDES_PATH)
     p.parent.mkdir(parents=True, exist_ok=True)
-    header = "# Local model overrides (written by the web settings UI / omnisg config). Contains plaintext keys — do not commit.\n"
-    p.write_text(header + yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    header = ("# Local model overrides & custom models (written by the web "
+              "settings UI / omnisg config).\n# Contains plaintext keys — do "
+              "not commit.\n")
+    p.write_text(header + yaml.safe_dump(data, allow_unicode=True),
+                 encoding="utf-8")
+
+
+def save_custom_model(name: str, model_id: str, base_url: str,
+                      api_key: Optional[str] = None,
+                      vision: bool = True) -> None:
+    """网页「Add model」：新增/更新一个用户自定义模型（OpenAI-compatible）。"""
+    name = name.strip()
+    if not name or not model_id.strip() or not base_url.strip():
+        raise ValueError("name, model_id and base_url are all required")
+    data = _load_local()
+    customs = data.setdefault("custom_models", [])
+    entry = {
+        "name": name, "provider": "openai",
+        "model_id": model_id.strip(),
+        "base_url": base_url.strip().rstrip("/"),
+        "capabilities": ["text", "vision"] if vision else ["text"],
+        "custom": True,
+    }
+    if api_key and api_key.strip():
+        entry["api_key"] = api_key.strip()
+    else:  # 保留已存 key（编辑同名模型不填 key = 不修改）
+        prev = next((m for m in customs if m.get("name") == name), None)
+        if prev and prev.get("api_key"):
+            entry["api_key"] = prev["api_key"]
+    data["custom_models"] = [m for m in customs if m.get("name") != name] + [entry]
+    _save_local(data)
+
+
+def remove_custom_model(name: str) -> bool:
+    """删除自定义模型（内置模型不可删）。返回是否删除了条目。"""
+    data = _load_local()
+    customs = data.get("custom_models") or []
+    kept = [m for m in customs if m.get("name") != name]
+    if len(kept) == len(customs):
+        return False
+    data["custom_models"] = kept
+    _save_local(data)
+    return True
 
 
 def load_registry(path: Optional[str] = None) -> dict:
     """Search order: explicit path > $OMNISG_MODELS > ./configs/models.yaml > built-in.
-    Local overrides (models.local.yaml) are merged on top, per model name."""
+    Local overrides (models.local.yaml) are merged on top, per model name;
+    user-added custom models are appended after the built-ins."""
     _load_dotenv()  # pick up API keys from ./.env before expanding ${...}
     registry = None
     for cand in [path, os.environ.get("OMNISG_MODELS"), "configs/models.yaml"]:
@@ -99,6 +159,10 @@ def load_registry(path: Optional[str] = None) -> dict:
         for k, v in (overrides.get(m["name"]) or {}).items():
             if v:
                 m[k] = v
+    builtin = {m["name"] for m in registry["models"]}
+    for m in _load_local().get("custom_models") or []:
+        if m.get("name") and m["name"] not in builtin:
+            registry["models"].append(copy.deepcopy(m))
     return registry
 
 
@@ -145,6 +209,7 @@ def model_status(entry: dict) -> dict:
         "key_set": bool(key) or entry["provider"] == "mock",
         "key_preview": mask_key(key),
         "key_env": env_vars[0] if env_vars else None,
+        "custom": bool(entry.get("custom")),  # 用户自定义模型（可删除）
     }
 
 

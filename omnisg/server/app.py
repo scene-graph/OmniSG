@@ -204,6 +204,41 @@ def api_settings_save(req: SaveModelConfig) -> dict:
     return model_status(resolve_model(req.name))  # re-resolve with override applied
 
 
+class AddModelConfig(BaseModel):
+    name: str
+    model_id: str
+    base_url: str
+    api_key: Optional[str] = None
+    vision: bool = True
+
+
+@app.post("/api/settings/add")
+def api_settings_add(req: AddModelConfig) -> dict:
+    """网页「Add model」：注册一个 OpenAI-compatible 自定义模型。"""
+    from ..llm import save_custom_model
+
+    builtin = {m["name"] for m in (load_registry() or {}).get("models", [])
+               if not m.get("custom")}
+    if req.name.strip() in builtin:
+        raise HTTPException(422, f"{req.name!r} is a built-in model; "
+                                 f"edit its key/base_url instead")
+    try:
+        save_custom_model(req.name, req.model_id, req.base_url,
+                          api_key=req.api_key, vision=req.vision)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return model_status(resolve_model(req.name.strip()))
+
+
+@app.delete("/api/settings/models/{name}")
+def api_settings_delete(name: str) -> dict:
+    from ..llm import remove_custom_model
+
+    if not remove_custom_model(name):
+        raise HTTPException(404, f"{name!r} is not a custom model")
+    return {"removed": name}
+
+
 @app.post("/api/settings/test")
 def api_settings_test(req: SaveModelConfig) -> dict:
     try:

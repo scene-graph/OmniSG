@@ -117,3 +117,32 @@ def test_parse_mock_end_to_end():
 def test_parse_unknown_modality_rejected():
     with pytest.raises(NotImplementedError):
         parse("whatever", modality="rgbd")  # RGB-D pipeline 属于 M5-b
+
+
+def test_custom_model_registry_roundtrip(tmp_path, monkeypatch):
+    """网页「Add model」：自定义模型入注册表、可覆盖 key、可删除。"""
+    from omnisg.llm import client as llm_client
+
+    monkeypatch.setattr(llm_client, "LOCAL_OVERRIDES_PATH",
+                        str(tmp_path / "models.local.yaml"))
+    llm_client.save_custom_model("my-vllm", "internvl3-8b",
+                                 "http://10.0.0.2:8000/v1/",
+                                 api_key="sk-test", vision=True)
+    reg = llm_client.load_registry()
+    entry = next(m for m in reg["models"] if m["name"] == "my-vllm")
+    assert entry["custom"] and entry["base_url"] == "http://10.0.0.2:8000/v1"
+    assert entry["capabilities"] == ["text", "vision"]
+    status = llm_client.model_status(entry)
+    assert status["custom"] and status["key_set"]
+    # 编辑不填 key → 保留旧 key；save_override 直接改自定义条目
+    llm_client.save_custom_model("my-vllm", "internvl3-8b",
+                                 "http://10.0.0.3:8000/v1")
+    entry = next(m for m in llm_client.load_registry()["models"]
+                 if m["name"] == "my-vllm")
+    assert entry["api_key"] == "sk-test"
+    assert entry["base_url"] == "http://10.0.0.3:8000/v1"
+    # 删除
+    assert llm_client.remove_custom_model("my-vllm")
+    assert not any(m["name"] == "my-vllm"
+                   for m in llm_client.load_registry()["models"])
+    assert not llm_client.remove_custom_model("gpt-4o")  # 内置不可删

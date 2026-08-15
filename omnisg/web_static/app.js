@@ -1237,6 +1237,56 @@ async function openSettings() {
   const rows = await (await fetch("api/settings/models")).json();
   list.innerHTML = "";
   rows.forEach((m) => list.appendChild(settingsRow(m)));
+  list.appendChild(addModelRow());
+}
+
+function addModelRow() {
+  // 任意 OpenAI-compatible 端点都能注册为新模型（GPT / Qwen / InternVL /
+  // vLLM / LMDeploy / 中转……），保存进 configs/models.local.yaml
+  const row = document.createElement("div");
+  row.className = "mrow";
+  row.innerHTML = `
+    <div class="mrow-head">
+      <span class="mrow-name">＋ Add model</span>
+      <span class="mrow-meta">any OpenAI-compatible endpoint (GPT / Qwen / InternVL / vLLM / proxy…)</span>
+    </div>
+    <div class="mrow-form">
+      <input type="text" class="in-name" placeholder="name (shown in dropdown)" style="max-width:11rem">
+      <input type="text" class="in-mid" placeholder="model_id sent on the wire, e.g. internvl3-8b">
+      <input type="text" class="in-url" placeholder="base_url, e.g. https://host/v1">
+      <input type="password" class="in-key" placeholder="API key (optional)" autocomplete="off">
+      <label class="hint" style="display:flex;align-items:center;gap:.3rem;white-space:nowrap">
+        <input type="checkbox" class="in-vision" checked> vision</label>
+      <button class="ghost b-add">Add</button>
+    </div>
+    <div class="mrow-result hidden"></div>`;
+  const result = row.querySelector(".mrow-result");
+  const show = (ok, msg) => {
+    result.textContent = (ok ? "✓ " : "✗ ") + msg;
+    result.className = `mrow-result ${ok ? "ok" : "fail"}`;
+  };
+  row.querySelector(".b-add").onclick = async () => {
+    const body = {
+      name: row.querySelector(".in-name").value.trim(),
+      model_id: row.querySelector(".in-mid").value.trim(),
+      base_url: row.querySelector(".in-url").value.trim(),
+      api_key: row.querySelector(".in-key").value.trim() || null,
+      vision: row.querySelector(".in-vision").checked,
+    };
+    if (!body.name || !body.model_id || !body.base_url) {
+      show(false, "name, model_id and base_url are required");
+      return;
+    }
+    const resp = await fetch("api/settings/add", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) { show(false, await resp.text()); return; }
+    show(true, `${body.name} added`);
+    await loadModels();   // 顶栏 MODEL 下拉即时可选
+    openSettings();       // 重新渲染列表（新模型出现，可继续测连通）
+  };
+  return row;
 }
 
 function settingsRow(m) {
@@ -1252,6 +1302,8 @@ function settingsRow(m) {
       <span class="mrow-name">${esc(m.name)}</span>
       <span class="mrow-meta">${esc(m.provider)} · ${esc(m.model_id || "")}</span>
       ${keyState}
+      ${m.custom ? `<span class="flex-gap"></span>
+        <button class="ghost mini b-del" title="Remove this custom model">Delete</button>` : ""}
     </div>
     ${m.provider === "mock" ? "" : `
     <div class="mrow-form">
@@ -1262,6 +1314,13 @@ function settingsRow(m) {
     </div>
     <div class="mrow-result hidden"></div>`}
   `;
+  if (m.custom) {
+    row.querySelector(".b-del").onclick = async () => {
+      const resp = await fetch(`api/settings/models/${encodeURIComponent(m.name)}`,
+                               { method: "DELETE" });
+      if (resp.ok) { await loadModels(); openSettings(); }
+    };
+  }
   if (m.provider === "mock") return row;
 
   const result = row.querySelector(".mrow-result");
