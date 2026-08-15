@@ -43,11 +43,10 @@
 <!-- API settings modal -->
 <div class="modal hidden" id="settings" role="dialog" aria-modal="true" aria-label="API settings">
   <div class="modal-card">
+    <button class="modal-close" id="settings-close" aria-label="Close" title="Close (Esc)">✕</button>
     <div class="modal-head">
       <span class="card-title">API Settings</span>
       <span class="hint">Keys and base URLs are stored locally in <code>configs/models.local.yaml</code> and take effect immediately (no restart needed)</span>
-      <span class="flex-gap"></span>
-      <button class="ghost" id="settings-close">Close</button>
     </div>
     <div id="settings-list"></div>
   </div>

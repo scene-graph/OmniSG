@@ -437,12 +437,23 @@ button.mini { padding: .15rem .55rem; font-size: .66rem; }
   padding: 8vh 1rem 2rem; overflow-y: auto;
 }
 .modal-card {
+  position: relative; /* 右上角 ✕ 的定位锚点 */
   width: min(760px, 100%);
   background: var(--card); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, .25);
   padding: 1.1rem 1.3rem 1.3rem;
 }
-.modal-head { display: flex; align-items: baseline; gap: .8rem; margin-bottom: .9rem; flex-wrap: wrap; }
+.modal-head { display: flex; align-items: baseline; gap: .8rem; margin-bottom: .9rem;
+  flex-wrap: wrap; padding-right: 2.6rem; /* 给右上角 ✕ 留位 */ }
+.modal-close {
+  position: absolute; top: .9rem; right: .9rem;
+  width: 2.1rem; height: 2.1rem; line-height: 1;
+  font-size: 1.05rem; font-family: var(--font-mono);
+  color: var(--muted); background: var(--card);
+  border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+  box-shadow: var(--shadow);
+}
+.modal-close:hover { color: var(--accent); border-color: var(--accent); }
 .modal-head code { font-family: var(--font-mono); font-size: .72rem; }
 .mrow {
   border: 1px solid var(--line); border-radius: 9px;
