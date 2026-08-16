@@ -2,6 +2,9 @@
 .env
 configs/models.local.yaml
 
+# ---- internal docs: keep local, never push ----
+OmniSG-Design.md
+
 # ---- runtime artifacts ----
 results/
 checkpoints/
@@ -16,15 +19,15 @@ nohup.out
 
 # Intermediate artifacts written during parsing (keyframes, rendered views, viewer binaries, etc.)
 *_omnisg/
-keyframes/
+# keyframes/
 
 # ---- Datasets and sample data (licenses forbid redistribution; see README for how to obtain) ----
 # 3RScan/3DSSG: academic-agreement data, apply and download yourself
-examples/3D/
+# examples/3D/
 # VidOR-style sample videos
-examples/videos/
+# examples/videos/
 # COCO-sourced sample images
-examples/images/
+# examples/images/
 # GQA and its derived samples
 datasets/
 examples/eval/gqa_gt.json
