@@ -5,16 +5,18 @@
   </picture>
 </p>
 
-<p align="center"><b>OmniSG — Omni-modal Scene Graph Platform</b><br>
-Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects the modality,
-orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
-with modality-native grounding and an interactive web visualization.</p>
-
+<p align="center"><b>OmniSG — Omni-modal Scene Graph Platform</b></p>
 <p align="center">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="platform" src="https://img.shields.io/badge/local-Mac%20MPS%20%7C%20CUDA%20%7C%20CPU-green">
 </p>
+
+Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects the modality,
+orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
+with modality-native grounding and an interactive web visualization.
+
+
 
 ---
 
@@ -159,11 +161,14 @@ omnisg/
   web_static/   no-build frontend (cytoscape + three.js, vendored)
 ```
 
-## Roadmap
+## Updates
 
-- [x] M1 text · M2 image (SAM2/SAM3) · M3 evaluation · M4 video (dense tracking) · M5-a 3D point cloud · M5-c 3DSSG evaluation (converter + upper-bound study)
-- [ ] M5-b RGB-D sequences (ConceptGraphs-style back-projection, shares the 3D tail)
-- [ ] VG-150 / PSG packaged ground truth, PyPI release, Dockerfile
+- [x] text · image (SAM2/SAM3) · evaluation · M4 video (dense tracking) · 3D point cloud · 3DSSG evaluation (converter + upper-bound study)
+- [ ] PyPI release, Dockerfile
+- [ ] Support representative SG dataset evaluation, such as VG-150, PSG, GQA, etc.
+- [ ] RGB-D sequences (ConceptGraphs-style back-projection, shares the 3D tail)
+
+
 
 ## License
 
