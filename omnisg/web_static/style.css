@@ -84,6 +84,9 @@ body::before {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   padding: .9rem 1.5rem;
   border-bottom: 1px solid var(--line);
+  /* keep the title bar visible while the page scrolls (below the modal overlay at z-index 50) */
+  position: sticky; top: 0; z-index: 40;
+  background: var(--paper);
 }
 .brand { display: flex; align-items: center; gap: .7rem; color: var(--ink); }
 .wordmark {
@@ -138,6 +141,8 @@ textarea#input {
 }
 textarea#input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
 .compose-foot { display: flex; align-items: center; gap: .8rem; margin-top: .8rem; flex-wrap: wrap; }
+/* One-line provenance note for the bundled image/video/3D sample cases */
+.sample-note { margin-top: .5rem; font-size: .68rem; color: var(--muted); font-style: italic; }
 /* Input modality tabs */
 .mode-tabs {
   display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
@@ -361,7 +366,10 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
 
 /* 3D point cloud viewer: the canvas is not clipped by the textpane 300px height cap */
 #textpane #pc-view { max-height: none; overflow: hidden; }
-.pc-bar { display: flex; align-items: center; gap: .8rem; margin-bottom: .6rem; }
+.pc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .7rem; margin-bottom: .6rem; }
+/* Never break a toggle's caption mid-word; a tight pane wraps between groups instead */
+.pc-bar .seg-toggle button, .pc-bar .hint { white-space: nowrap; }
+.pc-bar .hint { font-size: .68rem; }
 #pc-view canvas {
   border-radius: 6px; display: block; max-width: 100%;
   touch-action: none; /* drag-rotate/pinch-zoom go to OrbitControls, not page scrolling */

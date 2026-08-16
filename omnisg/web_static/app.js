@@ -51,6 +51,14 @@ const MODE_HINTS = {
   pointcloud: "Upload a colored point cloud (.ply/.pcd) — OmniSG segments 3D instances, names them, and infers spatial relations",
 };
 
+/* Provenance of the bundled sample cases, shown under the sample chips so the
+   examples can be redistributed (e.g. on GitHub) with proper attribution. */
+const SAMPLE_SOURCES = {
+  image: "Sample images from MS-COCO (cocodataset.org), © their Flickr photographers — research/demo use only.",
+  video: "Sample clips from the VidOR dataset (Flickr videos under Creative Commons licenses) — research/demo use only.",
+  pointcloud: "Sample scans from 3RScan (Wald et al.) with 3DSSG annotations — research use under the 3RScan terms of use.",
+};
+
 const MODE_MEDIA = {
   image: { accept: "image/*", drop: "Drop an image here, or ", pick: "choose an image" },
   video: { accept: "video/*", drop: "Drop a video here, or ", pick: "choose a video" },
@@ -95,6 +103,10 @@ let mediaExamples = { image: [], video: [], pointcloud: [] };
 function renderSamples() {
   const box = $("#samples");
   box.innerHTML = "";
+  const note = $("#sample-note");
+  const hasMedia = inputMode !== "text" && (mediaExamples[inputMode] || []).length > 0;
+  note.textContent = hasMedia ? SAMPLE_SOURCES[inputMode] || "" : "";
+  note.classList.toggle("hidden", !hasMedia);
   if (inputMode === "text") {
     SAMPLES.forEach((s, i) => {
       const b = document.createElement("button");
@@ -281,7 +293,7 @@ function renderResult(res) {
   const modality = res.modality;
   $("#source-label").textContent =
     { image: "SOURCE · image", video: "SOURCE · video",
-      pointcloud: "SOURCE · point cloud (drag to rotate / scroll to zoom / click an instance)" }[modality]
+      pointcloud: "SOURCE · point cloud" }[modality]
     || "SOURCE · text";
   $("#text-view").classList.toggle("hidden", modality !== "text");
   $("#image-view").classList.toggle("hidden", modality !== "image");
@@ -380,8 +392,11 @@ async function renderPointcloud(res, graph) {
     <div class="seg-toggle" role="group" aria-label="OBB visibility">
       <button data-pc-obb="on" class="on">OBB</button>
       <button data-pc-obb="off">hide boxes</button></div>
-    <span class="hint">${n.toLocaleString()} pts · ${graph.nodes.length} instances</span>`;
+    <span class="hint">drag to rotate · scroll to zoom · click an instance</span>`;
   view.appendChild(bar);
+  // Fold the point/instance stats into the compact SOURCE header line
+  $("#source-label").textContent =
+    `SOURCE · point cloud · ${n.toLocaleString()} pts · ${graph.nodes.length} instances`;
 
   const width = view.clientWidth ? view.clientWidth - 20 : 620;
   const height = 440;
