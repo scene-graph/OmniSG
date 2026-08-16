@@ -1,15 +1,19 @@
-"""Pointcloud pipeline, step 3: 3D 实例分割（M5 路线A，三后端级联）。
+"""Pointcloud pipeline, step 3: 3D instance segmentation (M5 route A, three-backend cascade).
 
-config pointcloud.seg 选择后端（默认 auto）：
-  gt        —— 3RScan 标注点云的 objectId（上限模式：把分割误差与命名/关系
-               误差解耦，评测迭代用）
-  sam3      —— "2D 基础模型搬 3D"：VLM 场景盘点出概念清单 → SAM3 在各渲染
-               视角逐概念分割 → 像素→点映射反投影成 3D 点集 → 跨视角点集
-               IoU 贪心融合（多视角投票抑制单视角误差）。Mac 上不依赖任何
-               CUDA-only 的 3D 网络，SAM3 概念分割质量已在图像模态验证
-  geometric —— 兜底：地面 slab 提取 + DBSCAN 聚类（无模型、确定性，
-               mock/离线测试用）
-  auto = gt（有标注）> sam3（权重就绪）> geometric
+config pointcloud.seg selects the backend (default auto):
+  gt        -- objectId from 3RScan annotated point clouds (upper-bound mode:
+               decouples segmentation error from naming/relation error, for
+               evaluation iteration)
+  sam3      -- "2D foundation models carried to 3D": VLM scene inventory yields
+               a concept list -> SAM3 segments each concept in every rendered
+               view -> pixel-to-point mapping back-projects to 3D point sets
+               -> greedy cross-view point-set IoU fusion (multi-view voting
+               suppresses single-view errors). No CUDA-only 3D network needed
+               on Mac; SAM3 concept-segmentation quality already validated in
+               the image modality
+  geometric -- fallback: floor slab extraction + DBSCAN clustering (no model,
+               deterministic, for mock/offline tests)
+  auto = gt (annotations present) > sam3 (weights ready) > geometric
 """
 from __future__ import annotations
 
@@ -68,7 +72,7 @@ def pc_instance_seg(ctx: PipelineContext) -> PipelineContext:
         instances = _seg_gt(data)
     elif mode == "sam3":
         instances = _seg_sam3(ctx, data, cfg)
-        if not instances:  # SAM3 一无所获时降级，绝不静默输出空图
+        if not instances:  # if SAM3 finds nothing, degrade; never silently emit an empty graph
             fb = "gt" if data["gt_instance"] is not None else "geometric"
             ctx.state.setdefault("warnings", []).append(
                 f"SAM3 multi-view segmentation detected no instances (concept list: "
@@ -78,7 +82,7 @@ def pc_instance_seg(ctx: PipelineContext) -> PipelineContext:
     else:
         instances = _seg_geometric(data, cfg)
 
-    # 统一后处理：过滤小实例、构建逐点实例映射
+    # shared post-processing: filter small instances, build per-point instance mapping
     instances = [inst for inst in instances
                  if len(inst["point_idx"]) >= _MIN_INSTANCE_POINTS]
     instance_of_point = np.full(len(data["points"]), -1, dtype=np.int32)
@@ -114,7 +118,7 @@ def _seg_gt(data) -> list[dict]:
     labels = data.get("gt_labels") or {}
     instances = []
     for oid in np.unique(gt):
-        if oid <= 0:  # 0 = 未标注
+        if oid <= 0:  # 0 = unannotated
             continue
         idx = np.nonzero(gt == oid)[0]
         instances.append({"point_idx": idx, "hint": labels.get(int(oid))})
@@ -132,7 +136,7 @@ def _seg_sam3(ctx: PipelineContext, data, cfg) -> list[dict]:
         raise ValueError("seg=sam3 requires rendered views (run pc_render_views)")
     sam3_cfg = ctx.config.get("sam3") or {}
 
-    # ① VLM 场景盘点（2 个信息量最大的视角）
+    # (1) VLM scene inventory (2 most informative views)
     entry = resolve_model(ctx.model, ctx.config.get("registry"))
     client = LLMClient(entry)
     probe = sorted(views, key=lambda v: -v["coverage"])[:2]
@@ -141,7 +145,7 @@ def _seg_sam3(ctx: PipelineContext, data, cfg) -> list[dict]:
     concepts = [str(c).strip().lower() for c in raw.get("concepts", []) if c][:25]
     ctx.state["scene_concepts"] = concepts
 
-    # ② 逐概念 × 逐视角 SAM3 分割 → 反投影为 3D 点集候选
+    # (2) per-concept x per-view SAM3 segmentation -> back-project to 3D point-set candidates
     seg_views = views[:int(cfg.get("seg_views", 5))] + [views[-1]]
     seg_views = list({v["name"]: v for v in seg_views}.values())
     candidates = []  # (concept, point_idx, score)
@@ -149,7 +153,8 @@ def _seg_sam3(ctx: PipelineContext, data, cfg) -> list[dict]:
         for view in seg_views:
             insts = sam3_backend.segment_concept(
                 view["path"], concept,
-                # 渲染图不是真实照片，SAM3 置信度普遍偏低 → 专用阈值放宽
+                # rendered views are not real photos; SAM3 confidence runs
+                # uniformly low -> dedicated relaxed threshold
                 score_threshold=float(cfg.get("sam3_score_threshold", 0.35)),
                 device=sam3_cfg.get("device", "auto"),
                 checkpoint_dir=sam3_cfg.get("checkpoint_dir"))
@@ -158,8 +163,10 @@ def _seg_sam3(ctx: PipelineContext, data, cfg) -> list[dict]:
                 if len(idx) >= _MIN_INSTANCE_POINTS:
                     candidates.append((concept, idx, float(inst["score"])))
 
-    # ③ 跨视角融合：大候选优先，同概念 IoU≥0.25 并入（多视角同一物体），
-    #    跨概念 IoU≥0.6 视为重复丢弃（同一物体两个概念都命中）
+    # (3) cross-view fusion: largest candidates first; same concept with
+    #    IoU>=0.25 merges in (same object across views), cross-concept
+    #    IoU>=0.6 is treated as a duplicate and dropped (one object hit by
+    #    two concepts)
     candidates.sort(key=lambda c: -len(c[1]))
     merged: list[dict] = []
     for concept, idx, score in candidates:
@@ -172,7 +179,7 @@ def _seg_sam3(ctx: PipelineContext, data, cfg) -> list[dict]:
                 placed = True
                 break
             if inst["hint"] != concept and iou >= 0.6:
-                placed = True  # 重复概念命中同一物体，保留先到的大者
+                placed = True  # duplicate concept hit same object; keep the earlier, larger one
                 break
         if not placed:
             merged.append({"point_idx": idx, "hint": concept})
@@ -189,7 +196,8 @@ def _seg_geometric(data, cfg) -> list[dict]:
     eps = float(cfg.get("cluster_eps", max(0.04, extent * 0.012)))
     min_pts = int(cfg.get("cluster_min_points", 20))
 
-    # 地面 slab：最低处水平薄层单独成实例（与家具接触也不粘连）
+    # floor slab: thin horizontal layer at the lowest level becomes its own
+    # instance (never fuses with furniture it touches)
     z = points[:, 2]
     z_floor = float(np.percentile(z, 1))
     floor_mask = z < z_floor + 0.06

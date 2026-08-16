@@ -1,6 +1,7 @@
-/* OmniSG web — 品牌色谱主题
-   色板与 assets/ 中的 logo 同源：
-   纸面/墨色为地，靛蓝→洋红色谱只用于“有身份的东西”（节点、高亮、进度）。 */
+/* OmniSG web — brand-spectrum theme.
+   Palette shares its source with the logo in assets/:
+   paper/ink as the ground; the indigo→magenta spectrum is reserved for
+   "things with identity" (nodes, highlights, progress). */
 
 :root {
   --paper: #FAFAF8;
@@ -11,11 +12,11 @@
   --accent: #5552CE;
   --accent-ink: #FFFFFF;
   --accent-soft: #EEEDFB;
-  --sp1: #3D4DB7;  /* 品牌色谱四段（logo/顶栏/进度环）：靛蓝 → 洋红 */
+  --sp1: #3D4DB7;  /* four brand-spectrum stops (logo/top bar/progress ring): indigo → magenta */
   --sp2: #6650D8;
   --sp3: #9153D1;
   --sp4: #BC55B4;
-  /* 节点身份分类色板（8 色，相邻色对经色觉安全验证，顺序即机制，勿重排） */
+  /* Node-identity categorical palette (8 colors, adjacent pairs verified color-vision-safe; the order is the mechanism, do not reorder) */
   --cat1: #2a78d6;
   --cat2: #eb6834;
   --cat3: #1baf7a;
@@ -70,7 +71,7 @@ body {
   display: flex;
   flex-direction: column;
 }
-/* signature detail：顶端一条色谱线，与 logo 同一渐变 */
+/* signature detail: a spectrum line at the top, same gradient as the logo */
 body::before {
   content: "";
   display: block;
@@ -127,8 +128,8 @@ main {
 .hint { font-size: .76rem; color: var(--muted); }
 
 /* ---------- compose ---------- */
-/* 文本/图像两个输入面板共用同一固定高度，切换模态时
-   输入框大小与「解析」按钮位置保持完全不变 */
+/* The text and image input panels share one fixed height, so the input size
+   and the Parse button position stay exactly the same when switching modality */
 textarea#input {
   width: 100%; resize: none; height: 11rem;
   font-family: var(--font-body); font-size: .95rem; line-height: 1.7;
@@ -137,7 +138,7 @@ textarea#input {
 }
 textarea#input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
 .compose-foot { display: flex; align-items: center; gap: .8rem; margin-top: .8rem; flex-wrap: wrap; }
-/* 输入模态切换标签 */
+/* Input modality tabs */
 .mode-tabs {
   display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
 }
@@ -163,7 +164,7 @@ textarea#input:focus { outline: 2px solid var(--accent); outline-offset: 1px; bo
   display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
 }
 .dropzone.big {
-  height: 8.9rem; box-sizing: border-box; overflow: hidden; /* + op-row ≈ 文本框高度 */
+  height: 8.9rem; box-sizing: border-box; overflow: hidden; /* + op-row ≈ textarea height */
   justify-content: center; flex-direction: column;
   background: var(--paper);
 }
@@ -267,13 +268,13 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
 }
 .cy-controls button:hover { color: var(--accent); border-color: var(--accent); }
 
-/* 图像 bbox 叠加层 */
+/* Image bbox overlay */
 .img-body { padding: .9rem; }
 .img-wrap { position: relative; display: inline-block; max-width: 100%; }
 .img-wrap > img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
 .mask-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none; /* 交互仍由 bbox 层承担 */
+  pointer-events: none; /* interaction is still handled by the bbox layer */
 }
 .bbox {
   --c: var(--accent);
@@ -284,7 +285,7 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
   transition: background .12s ease;
 }
 .bbox:hover, .bbox.hot { background: color-mix(in srgb, var(--c) 28%, transparent); }
-/* 有 mask 的节点：框内不涂色（mask 层已按形状着色），仅保留轮廓；hover 加粗边框 */
+/* Nodes with a mask: no fill inside the box (the mask layer already colors the shape), outline only; hover thickens the border */
 .bbox.has-mask, .bbox.has-mask:hover, .bbox.has-mask.hot { background: transparent; }
 .bbox.has-mask:hover, .bbox.has-mask.hot { border-width: 3px; }
 .bbox.dim { opacity: .22; }
@@ -296,7 +297,7 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
   white-space: nowrap; max-width: 16em; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* 视频：播放器与时间轴泳道 */
+/* Video: player and timeline lanes */
 .img-wrap > video { display: block; max-width: 100%; height: auto; border-radius: 6px; }
 .timeline { margin-top: .8rem; position: relative; }
 .tl-row {
@@ -322,10 +323,10 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
 }
 .tl-head { display: flex; gap: 1rem; align-items: baseline; margin-bottom: .3rem; }
 
-/* 视频四宫格布局（仅 #result.video-mode）：
-   (1,1) 视频播放器  (1,2) 实体/关系泳道（随播放联动）
-   (2,1) JSON        (2,2) graph
-   textpane 用 display:contents 把子块提升为 grid 单元 */
+/* Video 2x2 grid layout (only #result.video-mode):
+   (1,1) video player  (1,2) entity/relation lanes (synced with playback)
+   (2,1) JSON          (2,2) graph
+   textpane uses display:contents to promote its children to grid cells */
 #result.video-mode .panes {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas: "video lanes" "json graph";
@@ -358,15 +359,15 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
   }
 }
 
-/* 3D 点云 viewer：canvas 不受 textpane 300px 高度上限裁剪 */
+/* 3D point cloud viewer: the canvas is not clipped by the textpane 300px height cap */
 #textpane #pc-view { max-height: none; overflow: hidden; }
 .pc-bar { display: flex; align-items: center; gap: .8rem; margin-bottom: .6rem; }
 #pc-view canvas {
   border-radius: 6px; display: block; max-width: 100%;
-  touch-action: none; /* 拖拽旋转/双指缩放交给 OrbitControls，不滚动页面 */
+  touch-action: none; /* drag-rotate/pinch-zoom go to OrbitControls, not page scrolling */
 }
 
-/* graph 节点命名方式切换 */
+/* Graph node naming-mode toggle */
 .graph-label { display: flex; align-items: center; }
 .seg-toggle {
   display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
@@ -379,7 +380,7 @@ button.ghost:hover { color: var(--accent); border-color: var(--accent); }
 .seg-toggle button + button { border-left: 1px solid var(--line); }
 .seg-toggle button.on { color: var(--accent-ink); background: var(--accent); }
 
-/* 原文下方的 JSON 结果 */
+/* JSON result below the source text */
 .json-label { display: flex; align-items: center; border-top: 1px solid var(--line); }
 button.mini { padding: .15rem .55rem; font-size: .66rem; }
 #json-view {
@@ -391,8 +392,8 @@ button.mini { padding: .15rem .55rem; font-size: .66rem; }
 }
 #textpane .pane-body { max-height: 300px; flex: 0 1 auto; }
 
-/* 文本双层标注：节点 = 彩色色块（颜色即身份，与 graph 同色）；
-   关系 evidence = 虚线下划线，hover/选中时变实线强调 */
+/* Text two-layer annotation: nodes = colored highlights (color is identity, same as the graph);
+   relation evidence = dashed underline, turning solid for emphasis on hover/selection */
 .seg { cursor: pointer; }
 .hl {
   --c: var(--accent);
@@ -437,14 +438,14 @@ button.mini { padding: .15rem .55rem; font-size: .66rem; }
   padding: 8vh 1rem 2rem; overflow-y: auto;
 }
 .modal-card {
-  position: relative; /* 右上角 ✕ 的定位锚点 */
+  position: relative; /* positioning anchor for the top-right ✕ */
   width: min(760px, 100%);
   background: var(--card); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, .25);
   padding: 1.1rem 1.3rem 1.3rem;
 }
 .modal-head { display: flex; align-items: baseline; gap: .8rem; margin-bottom: .9rem;
-  flex-wrap: wrap; padding-right: 2.6rem; /* 给右上角 ✕ 留位 */ }
+  flex-wrap: wrap; padding-right: 2.6rem; /* leave room for the top-right ✕ */ }
 .modal-close {
   position: absolute; top: .9rem; right: .9rem;
   width: 2.1rem; height: 2.1rem; line-height: 1;
@@ -505,7 +506,7 @@ button.mini { padding: .15rem .55rem; font-size: .66rem; }
 @media (max-width: 860px) { .proto-grid { grid-template-columns: 1fr; } }
 .proto-grid .pane { min-height: 0; }
 
-/* 页间导航链接（header/footer 通用） */
+/* Inter-page navigation links (shared by header/footer) */
 .nav-link {
   text-decoration: none; padding: .35rem .7rem;
   border: 1px solid var(--line); border-radius: 6px;
@@ -514,7 +515,7 @@ button.mini { padding: .15rem .55rem; font-size: .66rem; }
 .nav-link:hover { color: var(--accent); border-color: var(--accent); }
 .foot .nav-link { border: none; padding: 0; }
 
-/* eval 页文档区块 */
+/* Eval page documentation blocks */
 details > summary {
   cursor: pointer; list-style: none; display: flex; align-items: center; gap: .5rem;
 }

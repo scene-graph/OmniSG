@@ -1,20 +1,28 @@
-"""Video pipeline, steps 4-5: 关系时序聚合 + track 反推时间区间。
+"""Video pipeline, steps 4-5: temporal relation aggregation + track-derived time ranges.
 
-temporal_aggregate（OmniSG-Design.md §4.3）：
-  把逐帧关系观测按 (subject, object) pair 聚合成带 time_range 的时序边——
-  ① 缺口容忍：谓词在中间关键帧缺失（VLM 漏检）但前后都在 → 桥接
-     （gap ≤ video.gap_tolerance 个关键帧，默认 1），span 不碎裂；
-  ② 变化仲裁：相邻关键帧同一 pair 谓词不同（holding→carrying）且不在
-     同义表内时，拿两帧图像问一次 VLM"关系是否真的变了"；答"没变"则
-     统一为规范谓词合并 span，答"变了"则分裂为两条边（时序信号本体）；
-     裁定按 (谓词A, 谓词B) 全局缓存，成本 ≈ 变化边界种类数；
-  ③ 边置信度 = 区间内被观测到的关键帧占比（support ratio）。
+temporal_aggregate (OmniSG-Design.md §4.3):
+  Aggregates per-frame relation observations by (subject, object) pair into
+  temporal edges with a time_range --
+  (1) Gap tolerance: a predicate missing at intermediate keyframes (VLM miss)
+      but present before and after -> bridge (gap <= video.gap_tolerance
+      keyframes, default 1) so spans do not fragment;
+  (2) Change arbitration: when adjacent keyframes give the same pair different
+      predicates (holding->carrying) not in the synonym table, ask the VLM
+      once with both frame images "did the relation actually change"; on "no
+      change", unify to the canonical predicate and merge spans; on "changed",
+      split into two edges (the temporal signal itself); verdicts are cached
+      globally by (predicate A, predicate B), so cost ~= number of distinct
+      change boundaries;
+  (3) Edge confidence = fraction of keyframes in the interval where it was
+      observed (support ratio).
 
-span_recalibrate：
-  用 track_associate 的稠密 track 反推最终时间区间并组装 SceneGraph——
-  node 的可见区间 = track 中 mask/bbox 非空的时间范围（物体离场自动截断）；
-  edge 的 time_range 与两端 node 可见区间取交集（消除"物体已出画但关系
-  还在"的矛盾）。纯几何后处理，无模型成本。
+span_recalibrate:
+  Derives final time ranges from track_associate's dense tracks and assembles
+  the SceneGraph -- a node's visibility interval = the time range where its
+  track has non-empty mask/bbox (auto-truncated when the object leaves the
+  scene); an edge's time_range is intersected with both endpoint nodes'
+  visibility intervals (removing the contradiction "object already off-screen
+  but relation still active"). Pure geometric post-processing, no model cost.
 """
 from __future__ import annotations
 
@@ -62,7 +70,7 @@ def temporal_aggregate(ctx: PipelineContext) -> PipelineContext:
     entry = resolve_model(ctx.model, ctx.config.get("registry"))
     client = LLMClient(entry)
 
-    # ① pair × 关键帧 → 谓词观测集合
+    # (1) pair x keyframe -> set of predicate observations
     n_frames = len(frame_graphs)
     obs: dict[tuple[int, int], dict[int, set[str]]] = {}
     n_obs = 0
@@ -75,8 +83,9 @@ def temporal_aggregate(ctx: PipelineContext) -> PipelineContext:
             obs.setdefault((s, o), {}).setdefault(fi, set()).add(rel["predicate"])
             n_obs += 1
 
-    # ② 变化仲裁（全局 (p1,p2) 缓存）；答"没变"记入重命名表
-    verdict_cache: dict[frozenset, Optional[str]] = {}  # {p1,p2} → 规范谓词 | None(真变化)
+    # (2) change arbitration (global (p1,p2) cache); "no change" verdicts feed the rename table
+    # {p1,p2} -> canonical predicate | None (real change)
+    verdict_cache: dict[frozenset, Optional[str]] = {}
     arbitrated = 0
 
     def arbitrate(pair: tuple[int, int], fi: int, p1: str, p2: str) -> Optional[str]:
@@ -108,14 +117,14 @@ def temporal_aggregate(ctx: PipelineContext) -> PipelineContext:
             for p1 in sorted(cur - nxt):
                 for p2 in sorted(nxt - cur):
                     canonical = arbitrate(pair, fi, p1, p2)
-                    if canonical:  # 同一持续关系 → 全时段统一为规范谓词
+                    if canonical:  # one continuous relation -> unify to canonical predicate
                         for preds in by_frame.values():
                             if p1 in preds or p2 in preds:
                                 preds.discard(p1)
                                 preds.discard(p2)
                                 preds.add(canonical)
 
-    # ③ 逐谓词分段 + 缺口桥接 → 时序边
+    # (3) per-predicate segmentation + gap bridging -> temporal edges
     edges = []
     bridged = 0
     for (s, o), by_frame in obs.items():
@@ -164,7 +173,8 @@ def span_recalibrate(ctx: PipelineContext) -> PipelineContext:
     info = ctx.state.get("video_info") or {}
     duration = float(info.get("duration") or 0.0)
 
-    # ① node 可见区间 = track 覆盖范围（尾端补一个采样步长，钳到片尾）
+    # (1) node visibility interval = track coverage (tail extended by one
+    #     sampling step, clamped to clip end)
     nodes: list[Node] = []
     uid_to_id: dict[int, str] = {}
     span_of: dict[str, list[float]] = {}
@@ -189,7 +199,7 @@ def span_recalibrate(ctx: PipelineContext) -> PipelineContext:
                           attributes=nd["attributes"],
                           grounding=grounding))
 
-    # ② edge 区间与两端 node 可见区间取交集
+    # (2) intersect edge range with both endpoint nodes' visibility intervals
     edges: list[Edge] = []
     clamped = 0
     for rel in temporal_edges:

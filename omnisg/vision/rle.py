@@ -1,8 +1,9 @@
 """COCO-style compressed RLE for binary masks — pure Python/NumPy, no pycocotools.
 
-存储格式（schema 的 `mask_rle` 字符串）: "{h}x{w}:{counts}"，counts 为 COCO
-压缩 RLE 字符流（列主序 run-length + LEB128 变长编码 + 差分，字符偏移 48）。
-前端 app.js 中有对应的 JS 解码器；两端必须与本实现保持一致。
+Storage format (the schema's `mask_rle` string): "{h}x{w}:{counts}", where counts is
+the COCO compressed RLE character stream (column-major run-length + LEB128 variable-length
+encoding + delta coding, character offset 48).
+The frontend app.js has a matching JS decoder; both sides must stay consistent with this implementation.
 """
 from __future__ import annotations
 
@@ -10,11 +11,11 @@ import numpy as np
 
 
 def encode_mask(mask: np.ndarray) -> str:
-    """mask: HxW bool/0-1 数组 → "{h}x{w}:{counts}"。"""
+    """mask: HxW bool/0-1 array → "{h}x{w}:{counts}"."""
     mask = np.asarray(mask, dtype=np.uint8)
     h, w = mask.shape
-    pixels = mask.flatten(order="F")  # COCO 约定列主序
-    # run-length：约定第一段是 0 的个数（可为 0）
+    pixels = mask.flatten(order="F")  # COCO convention: column-major
+    # run-length: by convention the first run counts zeros (may be 0)
     change = np.flatnonzero(pixels[1:] != pixels[:-1]) + 1
     boundaries = np.concatenate(([0], change, [pixels.size]))
     counts = np.diff(boundaries).tolist()
@@ -24,7 +25,7 @@ def encode_mask(mask: np.ndarray) -> str:
 
 
 def decode_mask(rle: str) -> np.ndarray:
-    """"{h}x{w}:{counts}" → HxW bool 数组。"""
+    """"{h}x{w}:{counts}" → HxW bool array."""
     header, counts_str = rle.split(":", 1)
     h, w = (int(v) for v in header.split("x"))
     counts = _decode_counts(counts_str)
@@ -42,7 +43,7 @@ def _encode_counts(counts: list[int]) -> str:
     out: list[str] = []
     for i, x in enumerate(counts):
         if i > 2:
-            x -= counts[i - 2]  # COCO 差分：与前一同类 run 的差
+            x -= counts[i - 2]  # COCO delta coding: difference vs. the previous same-value run
         more = True
         while more:
             c = x & 0x1F

@@ -1,10 +1,11 @@
-"""SAM 2.1 本地推理后端（box-prompt 精细分割）。
+"""SAM 2.1 local inference backend (box-prompt fine segmentation).
 
-SAM2 没有 text prompt 能力，只接受点/框提示 —— 因此它在 pipeline 中的用法是
-`sam2_box_ground` 级联：VLM 逐实体定位出粗框 → SAM2 以框为提示输出精细 mask。
-transformers 集成（Sam2Model），Mac MPS / CUDA / CPU 均可。
+SAM2 has no text-prompt capability and only accepts point/box prompts — so its
+role in the pipeline is the `sam2_box_ground` cascade: the VLM localizes a coarse
+box per entity → SAM2 takes the box as a prompt and outputs a fine mask.
+transformers integration (Sam2Model); works on Mac MPS / CUDA / CPU.
 
-权重：omnisg models download sam2 → checkpoints/sam2/
+Weights: omnisg models download sam2 → checkpoints/sam2/
 """
 from __future__ import annotations
 
@@ -63,15 +64,18 @@ def segment_points(image_path: str, points: list[tuple[float, float]], *,
                    area_priors: Optional[list[Optional[float]]] = None,
                    device: str = "auto",
                    checkpoint_dir: Optional[str] = None) -> list[Optional["object"]]:
-    """每个目标一个正向点提示，一次前向分割全部目标。
+    """One positive point prompt per target; segment all targets in a single forward pass.
 
-    点提示不像框那样限定物体范围——VLM 粗框常截不全物体，用框心作点让
-    SAM2 自行决定完整 extent。
+    Unlike boxes, point prompts do not constrain the object's extent — VLM coarse
+    boxes often truncate the object, so we use the box center as a point and let
+    SAM2 decide the full extent itself.
 
-    multimask 候选选择：单点提示存在"子部件/部件/整体"粒度歧义，argmax(score)
-    在森林/天空等大面积区域会偏选小碎片。给出 `area_priors`（如 VLM 粗框面积，
-    仅作尺度先验、不约束范围）时，选面积与先验最接近（对数尺度）的候选，
-    同距离取 score 高者；无先验时退回 argmax(score)。
+    Multimask candidate selection: a single point prompt is ambiguous across
+    "sub-part / part / whole" granularities, and argmax(score) tends to pick small
+    fragments in large regions like forest/sky. When `area_priors` is given (e.g.
+    the VLM coarse-box area — a scale prior only, not an extent constraint), pick
+    the candidate whose area is closest to the prior (log scale), breaking ties by
+    higher score; without a prior, fall back to argmax(score).
     """
     if not points:
         return []
@@ -119,9 +123,9 @@ def segment_points(image_path: str, points: list[tuple[float, float]], *,
 def segment_boxes(image_path: str, boxes_xyxy: list[list[float]], *,
                   device: str = "auto",
                   checkpoint_dir: Optional[str] = None) -> list[Optional["object"]]:
-    """对一张图的多个 box 提示做一次前向，返回与 boxes 对齐的 mask 列表。
+    """Run one forward pass for multiple box prompts on one image; return masks aligned with boxes.
 
-    返回元素为 HxW bool ndarray；某个 box 分割失败（空 mask）时为 None。
+    Each element is an HxW bool ndarray; None where a box's segmentation failed (empty mask).
     """
     if not boxes_xyxy:
         return []
@@ -139,7 +143,7 @@ def segment_boxes(image_path: str, boxes_xyxy: list[list[float]], *,
         outputs = model(**inputs, multimask_output=False)
     masks = processor.post_process_masks(
         outputs.pred_masks.cpu(), inputs["original_sizes"].cpu())[0]
-    # masks: [num_boxes, 1, H, W]（multimask_output=False → 每框 1 个 mask）
+    # masks: [num_boxes, 1, H, W] (multimask_output=False → 1 mask per box)
     results: list[Optional[np.ndarray]] = []
     for i in range(masks.shape[0]):
         mask = masks[i, 0].numpy().astype(bool)

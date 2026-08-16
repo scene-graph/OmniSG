@@ -1,8 +1,8 @@
-"""M4 阶段B tests：精确视频 pipeline（逐帧 SG → 身份关联 → 时序聚合 → span 校准）。
+"""M4 Stage B tests: exact video pipeline (per-frame SG -> identity association -> temporal aggregation -> span recalibration).
 
-mock 逐帧脚本（llm/client.py _MOCK_FRAME_SCRIPT）：girl/dog/ball/tree，
-holding(f2,f4)+carrying(f3) 供仲裁统一，throwing(f5)→chasing(f6-7) 为真实
-关系变化，beside(f2) 供帧内同义归一化。
+mock per-frame script (llm/client.py _MOCK_FRAME_SCRIPT): girl/dog/ball/tree,
+holding(f2,f4)+carrying(f3) for arbitration unification, throwing(f5)->chasing(f6-7)
+as a real relation change, beside(f2) for intra-frame synonym normalization.
 """
 import numpy as np
 import pytest
@@ -19,7 +19,7 @@ def demo_video(tmp_path):
 
     path = str(tmp_path / "demo.mp4")
     writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), 8.0, (320, 240))
-    for i in range(32):  # 4 秒 @ 8fps，帧间有变化
+    for i in range(32):  # 4 seconds @ 8fps, with inter-frame changes
         frame = np.full((240, 320, 3), 220, dtype=np.uint8)
         cv2.circle(frame, (40 + i * 8, 120), 20, (60, 90, 200), -1)
         writer.write(frame)
@@ -32,25 +32,25 @@ def test_parse_video_mock_end_to_end(demo_video):
     assert graph.meta.modality == "video"
     assert graph.meta.pipeline == VIDEO_PIPELINE
 
-    # 身份关联：4 个对象各成一个 node（跨帧不重复建节点）
+    # Identity association: 4 objects each become one node (no duplicate nodes across frames)
     assert sorted(n.label for n in graph.nodes) == ["ball", "dog", "girl", "tree"]
 
-    # 时序聚合：behind / next to / holding(统一 carrying) / throwing / chasing
+    # Temporal aggregation: behind / next to / holding (carrying unified) / throwing / chasing
     preds = sorted(e.predicate for e in graph.edges)
     assert preds == ["behind", "chasing", "holding", "next to", "throwing"]
-    assert "carrying" not in preds  # 仲裁：carrying 与 holding 统一为 holding
+    assert "carrying" not in preds  # arbitration: carrying and holding unified into holding
 
-    # 每条边带时间区间，且 t0 <= t1，落在视频时长内
+    # Every edge carries a time interval with t0 <= t1, within video duration
     tr = {e.predicate: e.time_range for e in graph.edges}
     for t0, t1 in tr.values():
         assert 0 <= t0 <= t1 <= 4.5
-    # 时序性：holding 覆盖 f2-f4（含被统一的 f3），早于 throwing，早于 chasing
+    # Temporal ordering: holding covers f2-f4 (incl. unified f3), before throwing, before chasing
     assert tr["holding"][0] < tr["throwing"][0] < tr["chasing"][0]
     assert tr["holding"][1] <= tr["throwing"][0] + 0.01
-    # chasing 观测到最后一个关键帧 → 区间延展到片尾
+    # chasing observed up to the last keyframe -> interval extends to the end of the clip
     assert tr["chasing"][1] >= 3.5
 
-    # grounding：video_track；track 至少覆盖检测帧
+    # grounding: video_track; track covers at least the detection frames
     by_label = {n.label: n for n in graph.nodes}
     for node in graph.nodes:
         assert node.grounding is not None
@@ -59,7 +59,7 @@ def test_parse_video_mock_end_to_end(demo_video):
         first = node.grounding.track[0]
         assert first.bbox is not None
         assert first.time is not None
-    # 入场时序：ball 首次出现于 f2 关键帧，不早于 girl（f0）
+    # Entry order: ball first appears at keyframe f2, no earlier than girl (f0)
     assert (by_label["ball"].grounding.time_range[0]
             >= by_label["girl"].grounding.time_range[0])
 
@@ -72,8 +72,8 @@ def test_temporal_aggregate_gap_bridging_and_split():
     ctx = PipelineContext(modality="video", model="mock")
     ctx.state["video_info"] = {"duration": 5.0}
     ctx.state["keyframes"] = kfs
-    # pair (1,2)：holding 在 f0、f2 出现、f1 缺失（VLM 漏检）→ 桥接为一段；
-    # f4 出现 near（f3 无观测，无相邻边界 → 不触发仲裁）→ 独立一段
+    # pair (1,2): holding appears at f0 and f2, missing at f1 (VLM miss) -> bridged into one segment;
+    # near appears at f4 (no observation at f3, no adjacent boundary -> no arbitration) -> its own segment
     ctx.state["frame_graphs"] = [
         {"kf": kfs[0], "entities": [], "relations": [
             {"subject": "a", "predicate": "holding", "object": "b"}]},
@@ -92,12 +92,12 @@ def test_temporal_aggregate_gap_bridging_and_split():
     ctx = temporal_aggregate(ctx)
     edges = ctx.state["temporal_edges"]
     holding = [e for e in edges if e["predicate"] == "holding"]
-    assert len(holding) == 1  # f0-f2 桥接成一段，未碎裂
-    assert holding[0]["time_range"] == [0.0, 3.0]  # 右端延展到 f3
+    assert len(holding) == 1  # f0-f2 bridged into one segment, not fragmented
+    assert holding[0]["time_range"] == [0.0, 3.0]  # right end extended to f3
     assert holding[0]["confidence"] == pytest.approx(2 / 3, abs=0.01)  # support 2/3
     near = [e for e in edges if e["predicate"] == "near"]
     assert len(near) == 1
-    assert near[0]["time_range"] == [4.0, 5.0]  # 末帧 → 片尾
+    assert near[0]["time_range"] == [4.0, 5.0]  # last frame -> end of clip
 
 
 def test_temporal_aggregate_arbitration_unifies_predicates(tmp_path):
@@ -105,7 +105,7 @@ def test_temporal_aggregate_arbitration_unifies_predicates(tmp_path):
     from omnisg.operators.video_temporal import temporal_aggregate
     from PIL import Image
 
-    # mock 仲裁需要真实图像文件（chat_json 带 images）
+    # mock arbitration needs real image files (chat_json with images)
     paths = []
     for i in range(3):
         p = str(tmp_path / f"kf_{i}.jpg")
@@ -130,9 +130,9 @@ def test_temporal_aggregate_arbitration_unifies_predicates(tmp_path):
     ctx.config = {}
     ctx = temporal_aggregate(ctx)
     edges = ctx.state["temporal_edges"]
-    assert [e["predicate"] for e in edges] == ["holding"]  # 统一为一条连续边
+    assert [e["predicate"] for e in edges] == ["holding"]  # unified into one continuous edge
     assert edges[0]["time_range"] == [0.0, 3.0]
-    assert edges[0]["confidence"] == 1.0  # 三帧全部支持
+    assert edges[0]["confidence"] == 1.0  # supported by all three frames
 
 
 def test_span_recalibrate_clamps_edges_to_visibility():
@@ -146,10 +146,10 @@ def test_span_recalibrate_clamps_edges_to_visibility():
     ctx.state["tracks"] = [
         {"uid": 1, "name": "a", "labels": Counter(["person"]), "attributes": [],
          "track": [{"frame": f, "time": float(f), "bbox": [0, 0, 10, 10],
-                    "mask_rle": None} for f in range(2, 6)]},   # 可见 [2, 6]
+                    "mask_rle": None} for f in range(2, 6)]},   # visible [2, 6]
         {"uid": 2, "name": "b", "labels": Counter(["ball"]), "attributes": [],
          "track": [{"frame": f, "time": float(f), "bbox": [5, 5, 10, 10],
-                    "mask_rle": None} for f in range(0, 10)]},  # 可见 [0, 10]
+                    "mask_rle": None} for f in range(0, 10)]},  # visible [0, 10]
     ]
     ctx.state["temporal_edges"] = [
         {"subject": 1, "object": 2, "predicate": "holding",
@@ -159,7 +159,7 @@ def test_span_recalibrate_clamps_edges_to_visibility():
     g = ctx.graph
     assert [n.label for n in g.nodes] == ["person", "ball"]
     assert g.nodes[0].grounding.time_range == [2.0, 6.0]
-    # 边区间被 subject 可见性收紧：[0,10] → [2,6]
+    # Edge interval tightened by subject visibility: [0,10] -> [2,6]
     assert g.edges[0].time_range == [2.0, 6.0]
     assert "tightened" in ctx.state["_last_summary"]
 
@@ -178,19 +178,19 @@ def test_sparse_associate_matches_by_name_and_iou():
         {"kf": kfs[0], "entities": [
             {"name": "girl", "label": "girl", "attributes": [], "box": box_a}],
          "relations": []},
-        # 同名 → 直接对上（IoU 不参与）
+        # Same name -> matched directly (IoU not involved)
         {"kf": kfs[1], "entities": [
             {"name": "girl", "label": "girl", "attributes": ["young"],
              "box": [15.0, 12.0, 50.0, 50.0]}], "relations": []},
-        # 改名但同 label + 高 IoU → 仍归并到同一 node
+        # Renamed but same label + high IoU -> still merged into the same node
         {"kf": kfs[2], "entities": [
             {"name": "girl1", "label": "girl", "attributes": [],
              "box": [16.0, 13.0, 50.0, 50.0]}], "relations": []},
     ]
-    ctx.config = {"video": {"no_propagation": True}}  # 强制稀疏路径
+    ctx.config = {"video": {"no_propagation": True}}  # force the sparse path
     ctx = track_associate(ctx)
     nodes = ctx.state["tracks"]
-    assert len(nodes) == 1  # 三帧观测归并为一个对象
+    assert len(nodes) == 1  # three frame observations merged into one object
     assert len(nodes[0]["track"]) == 3
     assert "young" in nodes[0]["attributes"]
     assert ctx.state["track_mode"] == "sparse"

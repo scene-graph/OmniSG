@@ -1,13 +1,13 @@
-"""OmniSG 评测入口：evaluate(pred, gt) —— Web / CLI / SDK 共用同一实现。
+"""OmniSG evaluation entry point: evaluate(pred, gt) — one implementation shared by Web / CLI / SDK.
 
-报告为分层结构（对照 Scene-Graph-Benchmark 的组织方式）：
-  1. 任务形式（protocols）：phrase / sgdet / sgcls / predcls，可多选同时评；
-  2. 每个协议下的三元组指标：R@K（graph constraint）/ ng-R@K / mR@K / A@K；
-  3. 其他指标（other）：predicate accuracy、node P/R/F1、grounding IoU、OOV 率。
-匹配标准（match 模式、IoU 阈值）独立于上述层级，作用于全部指标。
+The report is hierarchical (mirroring how Scene-Graph-Benchmark organizes things):
+  1. Task settings (protocols): phrase / sgdet / sgcls / predcls, multiple can be evaluated at once;
+  2. Triplet metrics under each protocol: R@K (graph constraint) / ng-R@K / mR@K / A@K;
+  3. Other metrics (other): predicate accuracy, node P/R/F1, grounding IoU, OOV rate.
+Matching criteria (match mode, IoU threshold) are independent of this hierarchy and apply to all metrics.
 
-输入形式（pred 与 gt 各自均可）：单个 SceneGraph JSON 文件路径 / dict /
-SceneGraph 对象，或多样本 JSON 数组（两侧按下标对齐，长度必须一致）。
+Input forms (for pred and gt alike): a single SceneGraph JSON file path / dict /
+SceneGraph object, or a multi-sample JSON array (aligned by index on both sides; lengths must match).
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def evaluate(pred: GraphsInput, gt: GraphsInput, *,
 
     k_labels = [str(k) for k in sorted(set(ks))] + ["all"]
 
-    # ---- 逐样本累计（micro；mR@K 为逐谓词累计后宏平均）----
+    # ---- per-sample accumulation (micro; mR@K is macro-averaged after per-predicate accumulation) ----
     acc = {proto: {"gt": 0,
                    "recall": defaultdict(int), "ng_recall": defaultdict(int),
                    "topk_accuracy": defaultdict(int),
@@ -128,7 +128,7 @@ def evaluate(pred: GraphsInput, gt: GraphsInput, *,
                 n_predicates += 1
                 oov_predicates += bool(pset) and _normalize(edge.predicate) not in pset
 
-    # ---- 汇总 ----
+    # ---- aggregation ----
     def _safe(a, b):
         return round(a / b, 4) if b else None
 
@@ -145,7 +145,7 @@ def evaluate(pred: GraphsInput, gt: GraphsInput, *,
         },
         "protocols": {},
         "other": {},
-        "confusion": {},  # 仅供导出/深挖，Web 默认不展示
+        "confusion": {},  # for export/deep-dives only; the Web UI hides it by default
     }
     for proto in protocols:
         a = acc[proto]
@@ -194,7 +194,7 @@ _METRIC_NAMES = {"recall": "Recall@K",
 
 def report_to_markdown(report: dict) -> str:
     cfg = report["config"]
-    lines = ["# OmniSG 评测报告", "",
+    lines = ["# OmniSG Evaluation Report", "",
              f"- samples: {cfg['samples']} · match: {cfg['match_mode']}"
              f" · IoU threshold: {cfg['iou_threshold']}"
              + (" · closed-vocab ✓" if cfg.get("closed_vocab") else "")]
@@ -209,7 +209,7 @@ def report_to_markdown(report: dict) -> str:
             row = [str(values.get(kl, "–")) for kl in k_labels]
             lines.append(f"| {_METRIC_NAMES.get(key, key)} | " + " | ".join(row) + " |")
     if report.get("other"):
-        lines += ["", "## 其他指标", "", "| 指标 | 值 |", "|---|---|"]
+        lines += ["", "## Other Metrics", "", "| Metric | Value |", "|---|---|"]
         for key, value in report["other"].items():
             lines.append(f"| {key} | {value} |")
     return "\n".join(lines)

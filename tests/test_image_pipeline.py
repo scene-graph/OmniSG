@@ -1,4 +1,4 @@
-"""M2 阶段A tests: rel_dedup rules + mock image end-to-end."""
+"""M2 Stage A tests: rel_dedup rules + mock image end-to-end."""
 import pytest
 
 from omnisg import parse
@@ -34,7 +34,7 @@ def test_dedup_inverse_pair():
 def test_dedup_symmetric_predicate():
     kept = _dedup([
         {"subject": "a", "predicate": "next to", "object": "b"},
-        {"subject": "b", "predicate": "beside", "object": "a"},  # beside → next to，对称重复
+        {"subject": "b", "predicate": "beside", "object": "a"},  # beside -> next to, symmetric duplicate
     ])
     assert len(kept) == 1
 
@@ -66,14 +66,14 @@ def demo_image(tmp_path):
 
 
 def test_parse_image_batch_grounding_mode(demo_image):
-    """config grounding_batch: true → 一次调用 batch 定位，结果结构不变。"""
+    """config grounding_batch: true -> single-call batch localization, result structure unchanged."""
     graph = parse(demo_image, model="mock", config={"grounding_batch": True})
     assert len(graph.nodes) == 4
     assert all(n.grounding is not None for n in graph.nodes)
 
 
 def test_parse_image_batch_refine_mode(demo_image):
-    """config refine_batch: true → 整图一次调用精化，结果与逐 pair 模式一致（mock 下）。"""
+    """config refine_batch: true -> whole-image single-call refinement, results match per-pair mode (under mock)."""
     graph = parse(demo_image, model="mock", config={"refine_batch": True})
     assert sorted(e.predicate for e in graph.edges) == \
         ["holding up", "sitting beside", "towering behind"]
@@ -81,30 +81,30 @@ def test_parse_image_batch_refine_mode(demo_image):
 
 
 def test_parse_image_mock_end_to_end(demo_image):
-    graph = parse(demo_image, model="mock", config={})  # 隔离全局 config
+    graph = parse(demo_image, model="mock", config={})  # isolate from global config
     assert graph.meta.modality == "image"
     assert graph.meta.pipeline == ["vlm_triplet", "rel_dedup", "vlm_box_ground", "rel_refine"]
-    assert len(graph.nodes) == 4  # mock 场景: girl / dog / ball / tree
-    # 所有节点都有像素 bbox，且在图像范围内
+    assert len(graph.nodes) == 4  # mock scene: girl / dog / ball / tree
+    # Every node has a pixel bbox within image bounds
     for node in graph.nodes:
         assert node.grounding is not None and node.grounding.type == "image_region"
         x, y, w, h = node.grounding.bbox
         assert 0 <= x <= 640 and 0 <= y <= 480 and w > 0 and h > 0
         assert x + w <= 640 + 1e-6 and y + h <= 480 + 1e-6
-    # mock 给了 5 条候选关系，其中同义重复 1 条、对称重复 1 条 → 去冗余后 3 条
+    # mock provides 5 candidate relations: 1 synonym duplicate, 1 symmetric duplicate -> 3 after de-redundancy
     assert len(graph.edges) == 3
-    # rel_refine：笼统谓词被视觉精化替换
+    # rel_refine: generic predicates replaced by visual refinement
     predicates = sorted(e.predicate for e in graph.edges)
     assert predicates == ["holding up", "sitting beside", "towering behind"]
-    # rel_refine：每个节点获得细粒度 raw_label，label 保持粗类别
+    # rel_refine: each node gets a fine-grained raw_label, label keeps the coarse category
     girl = next(n for n in graph.nodes if n.label == "girl")
     assert girl.raw_label == "little girl in red coat"
     assert all(n.raw_label for n in graph.nodes)
 
 
 def test_sam3_cascade_multi_instance_disambiguation(demo_image, monkeypatch):
-    """回归：同 label 多实体消歧时实例 dict 含 numpy mask，
-    此前 pool_insts.remove(best) 触发数组真值歧义 ValueError。"""
+    """Regression: during same-label multi-entity disambiguation the instance dicts contain numpy masks;
+    previously pool_insts.remove(best) triggered an array-truth-value-ambiguity ValueError."""
     import numpy as np
 
     from omnisg.core.context import PipelineContext
@@ -112,7 +112,7 @@ def test_sam3_cascade_multi_instance_disambiguation(demo_image, monkeypatch):
     from omnisg.vision import sam3_backend
 
     def fake_segment_concept(image_path, concept, **kwargs):
-        # 两个同概念实例，box 分别贴近 mock 场景中 girl / dog 的 VLM 粗框
+        # Two instances of the same concept; boxes closely match the VLM coarse boxes of girl / dog in the mock scene
         insts = []
         for x0, y0, x1, y1 in [(217, 115, 358, 413), (377, 269, 512, 422)]:
             mask = np.zeros((480, 640), dtype=bool)
@@ -122,7 +122,7 @@ def test_sam3_cascade_multi_instance_disambiguation(demo_image, monkeypatch):
 
     monkeypatch.setattr(sam3_backend, "segment_concept", fake_segment_concept)
     ctx = PipelineContext(modality="image", source_file=demo_image, model="mock")
-    # girl 与 dog 共享同一 label → 走多实例 VLM IoU 消歧路径
+    # girl and dog share the same label -> takes the multi-instance VLM IoU disambiguation path
     ctx.state["raw_parse"] = {
         "entities": [
             {"name": "girl", "label": "animal", "attributes": []},
@@ -131,8 +131,8 @@ def test_sam3_cascade_multi_instance_disambiguation(demo_image, monkeypatch):
         "relations": [{"subject": "girl", "predicate": "next to", "object": "dog"}],
     }
     ctx.config = {}
-    ctx = sam3_cascade(ctx)  # 修复前此处抛 ValueError
+    ctx = sam3_cascade(ctx)  # raised ValueError here before the fix
     assert len(ctx.graph.nodes) == 2
     assert all(n.grounding and n.grounding.mask_rle for n in ctx.graph.nodes)
-    # 消歧正确：girl 分到左侧实例、dog 分到右侧实例
+    # Correct disambiguation: girl gets the left instance, dog gets the right instance
     assert ctx.graph.nodes[0].grounding.bbox[0] < ctx.graph.nodes[1].grounding.bbox[0]

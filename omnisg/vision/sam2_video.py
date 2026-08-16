@@ -1,13 +1,15 @@
-"""SAM 2.1 视频传播后端（transformers Sam2VideoModel，流式 memory bank）。
+"""SAM 2.1 video propagation backend (transformers Sam2VideoModel, streaming memory bank).
 
-M4 阶段B 的稠密 track 引擎：`VideoTracker` 维护一个覆盖全片（按 stride 抽帧）
-的推理 session，支持
-  ① 在任意帧用点提示注册新对象（新物体入场时中途加入）；
-  ② 分段传播（keyframe → 下一 keyframe），propagation 输出与检测做 IoU 匹配
-     后再继续，实现"检测 ↔ 传播"交替的身份关联。
+The dense track engine for M4 phase B: `VideoTracker` maintains one inference
+session covering the whole clip (frames sampled by stride), supporting
+  1. registering a new object with a point prompt at any frame (join mid-video
+     when a new object enters);
+  2. segment-wise propagation (keyframe → next keyframe): propagation outputs are
+     IoU-matched against detections before continuing, giving "detect ↔ propagate"
+     alternating identity association.
 
-权重与 sam2_backend 共用（checkpoints/sam2，Sam2VideoModel 从同一 snapshot
-加载 memory 模块）。Mac MPS / CUDA / CPU 均可。
+Weights are shared with sam2_backend (checkpoints/sam2; Sam2VideoModel loads the
+memory modules from the same snapshot). Works on Mac MPS / CUDA / CPU.
 """
 from __future__ import annotations
 
@@ -21,15 +23,15 @@ os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 from .sam2_backend import SAM2_LOCAL_DIR, SAM2_MODEL_ID, pick_device
 
 _LOCK = threading.Lock()
-_STATE: dict = {}  # 模型/processor 跨 VideoTracker 实例复用（session 每视频新建）
+_STATE: dict = {}  # model/processor reused across VideoTracker instances (a new session per video)
 
-# session 里常驻的原始帧总像素预算（uint8 RGB）：超出则自动加大 stride，
-# 防止长视频 / 4K 视频把内存吃满。
+# Total pixel budget for raw frames resident in the session (uint8 RGB): when
+# exceeded, stride is enlarged automatically so long / 4K videos don't exhaust memory.
 _PIXEL_BUDGET = 1.2e9
 
 
 def available(checkpoint_dir: Optional[str] = None) -> bool:
-    """权重就绪且 torch/transformers 可导入才启用稠密传播。"""
+    """Dense propagation is enabled only when weights are ready and torch/transformers import."""
     try:
         import torch  # noqa: F401
         from transformers import Sam2VideoModel  # noqa: F401
@@ -60,7 +62,7 @@ def _load(device: str, checkpoint_dir: Optional[str] = None):
 
 
 class VideoTracker:
-    """一个视频一个实例；frames 按 stride 常驻内存，对象逐步注册、分段传播。"""
+    """One instance per video; frames (sampled by stride) stay in memory, objects are registered incrementally, propagation runs segment-wise."""
 
     def __init__(self, video_path: str, *, stride: int = 1,
                  device: str = "auto", checkpoint_dir: Optional[str] = None):
@@ -78,7 +80,7 @@ class VideoTracker:
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        # 像素预算：必要时自动放大 stride（等价于对超长/超清视频降采样跟踪）
+        # Pixel budget: enlarge stride automatically when needed (equivalent to tracking a downsampled version of very long / high-res videos)
         need = total / max(1, stride) * w * h * 3
         while need > _PIXEL_BUDGET:
             stride += 1
@@ -108,7 +110,7 @@ class VideoTracker:
 
     # ---------------------------------------------------------------- helpers
     def dense_index_of(self, abs_frame: int) -> int:
-        """绝对帧号 → 最近的 dense 索引。"""
+        """Absolute frame number → nearest dense index."""
         i = round(abs_frame / self.stride)
         return max(0, min(i, self.num_frames - 1))
 
@@ -126,11 +128,12 @@ class VideoTracker:
                    point: Optional[tuple[float, float]] = None,
                    box: Optional[list[float]] = None,
                    mask: Optional["object"] = None) -> Optional["object"]:
-        """在 dense_idx 帧注册（或重新锚定）对象，返回该帧的 mask（HxW bool）。
+        """Register (or re-anchor) an object at frame dense_idx; return that frame's mask (HxW bool).
 
-        提示三选一或组合：mask（SAM3 概念分割直出的整物 mask，无粒度歧义，
-        最优）> 点+框联合（框约束 extent、点消除部件/整体歧义）> 单点。
-        box 为 [x, y, w, h] 像素。
+        Prompts, one of or combined: mask (a whole-object mask straight from SAM3
+        concept segmentation, no granularity ambiguity — best) > point+box combined
+        (the box constrains extent, the point resolves part/whole ambiguity) > single point.
+        box is [x, y, w, h] in pixels.
         """
         import numpy as np
         import torch
@@ -152,17 +155,18 @@ class VideoTracker:
         with torch.no_grad():
             out = self.model(inference_session=self.session, frame_idx=dense_idx)
         masks = self._postprocess(out.pred_masks)
-        # forward 返回全部已注册对象的 mask，按 session.obj_ids 排序；
-        # 该函数也用于对已有对象重新锚定（drift 校正），故按 id 定位行
+        # forward returns masks for all registered objects, ordered by session.obj_ids;
+        # this function is also used to re-anchor existing objects (drift correction), so locate the row by id
         row = self.obj_ids.index(obj_id)
         out_mask = masks[row, 0].cpu().numpy().astype(bool)
         return out_mask if out_mask.any() else None
 
     def propagate(self, start_dense_idx: int, count: Optional[int] = None):
-        """从 start 向后传播 count 帧（None = 到片尾），流式生成结果。
+        """Propagate forward from start for count frames (None = to the end), streaming results.
 
-        逐帧 yield (dense_idx, {obj_id: HxW bool mask | None})，包含 start 帧
-        本身；生成器形态让调用方边传播边 RLE 压缩，长片段不憋内存。
+        Yields (dense_idx, {obj_id: HxW bool mask | None}) per frame, including the
+        start frame itself; the generator form lets the caller RLE-compress while
+        propagating, so long segments don't pile up in memory.
         """
         import torch
 

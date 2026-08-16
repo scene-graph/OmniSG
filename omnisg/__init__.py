@@ -24,7 +24,7 @@ DEFAULT_CONFIG_PATH = "configs/config.yaml"
 
 
 def _resolve_config(config: Union[dict, str, None]) -> dict:
-    """dict = 原样使用；str = 指定 yaml 路径；None = 若存在则加载默认配置文件。"""
+    """dict = use as-is; str = yaml config path; None = load the default config file if present."""
     if isinstance(config, dict):
         return config
     path = config or (DEFAULT_CONFIG_PATH if Path(DEFAULT_CONFIG_PATH).exists() else None)
@@ -45,7 +45,7 @@ def parse(
 
     `source` is raw text or a file path; modality is auto-detected unless given.
     `model` is a name from the model registry (configs/models.yaml).
-    `config`: dict、yaml 路径，或 None（自动加载 configs/config.yaml）。
+    `config`: a dict, a yaml path, or None (auto-loads configs/config.yaml).
     """
     config = _resolve_config(config)
     modality = modality or planner.detect_modality(source)
@@ -67,7 +67,7 @@ def parse(
         model=model,
         config=config,
     )
-    # operators 覆盖按模态分层（text/image 的步骤 id 可能同名，如 'ground'）
+    # operator overrides are layered per modality (step ids may collide across text/image, e.g. 'ground')
     steps = planner.plan(modality, (config.get("operators") or {}).get(modality))
     ctx = runner.run(ctx, steps, on_step=on_step)
     assert ctx.graph is not None, "pipeline finished without producing a graph"

@@ -1,15 +1,19 @@
-"""Video pipeline, step 2: 逐关键帧 image-based SG（M4 阶段B 精确路线）。
+"""Video pipeline, step 2: per-keyframe image-based SG (M4 stage B precise route).
 
-每个关键帧独立做一次 VLM 解析：实体（含粗框 bbox_1000）+ 帧内关系，随后
-用 rel_dedup 的规则层做帧内去冗余。
+Each keyframe gets one independent VLM parse: entities (with coarse boxes
+bbox_1000) + in-frame relations, followed by rel_dedup's rule layer for
+in-frame dedup.
 
-精度/成本设计（OmniSG-Design.md §4.3）：
-  - 每帧 1 次 VLM 调用（triplet 与粗框同一次给出）。粗框只用于跨帧身份
-    匹配（与 SAM2 传播 mask 做 IoU），不进入最终 grounding —— 最终 mask 由
-    track_associate 里"首次出现帧精确定位 + SAM2 传播"给出，精度不受
-    batch 粗框影响；
-  - 逐实体精确定位（_locate_one）只发生在实体首次出现的那一帧
-    （见 track_associate），调用量 ≈ 实体数而非 帧数×实体数。
+Precision/cost design (OmniSG-Design.md §4.3):
+  - 1 VLM call per frame (triplets and coarse boxes in the same call). Coarse
+    boxes are used only for cross-frame identity matching (IoU against SAM2
+    propagated masks) and never enter the final grounding -- the final mask
+    comes from track_associate's "precise localization at first-appearance
+    frame + SAM2 propagation", so precision is unaffected by the batch coarse
+    boxes;
+  - per-entity precise localization (_locate_one) happens only at the frame
+    where the entity first appears (see track_associate), so call count ~=
+    number of entities, not frames x entities.
 """
 from __future__ import annotations
 
@@ -84,12 +88,13 @@ def per_frame_sg(ctx: PipelineContext) -> PipelineContext:
                 "name": name,
                 "label": (ent.get("label") or name).strip().lower(),
                 "attributes": [a for a in ent.get("attributes", []) if a],
-                "box": box,  # 粗框（像素），仅用于跨帧身份匹配
+                "box": box,  # coarse box (pixels), only for cross-frame identity matching
             })
         relations, _, _ = dedup_relations(raw.get("relations", []))
         return {"kf": kf, "entities": entities, "relations": relations}
 
-    # 帧间相互独立，小线程池并行（真实 API 时显著缩短耗时）
+    # frames are mutually independent; small thread pool in parallel
+    # (significantly faster against a real API)
     with ThreadPoolExecutor(max_workers=3) as pool:
         frame_graphs = list(pool.map(parse_frame, keyframes))
 

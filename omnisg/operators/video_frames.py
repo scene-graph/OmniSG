@@ -1,10 +1,12 @@
-"""Video modality, step 1: 关键帧采样（OmniSG-Design.md §4.3）。
+"""Video modality, step 1: keyframe sampling (OmniSG-Design.md §4.3).
 
-默认自适应采样（video.sampling: adaptive）：先按候选步长扫一遍降采样灰度
-帧、累计相邻帧变化量，再在"累计变化曲线"的等分位处取 max_frames 个关键
-帧——画面变化集中的片段分到更多关键帧，静止片段自动退化为均匀采样。
-video.sampling: uniform 则为纯均匀。关键帧落盘为 jpg 供逐帧 VLM 解析与
-grounding 复用。
+Default adaptive sampling (video.sampling: adaptive): first scan downsampled
+grayscale frames at a candidate stride, accumulating inter-frame change, then
+take max_frames keyframes at equal quantiles of the "cumulative change curve"
+-- segments dense in visual change get more keyframes, static segments
+automatically degrade to uniform sampling. video.sampling: uniform is purely
+uniform. Keyframes are written as jpg for per-frame VLM parsing and grounding
+reuse.
 """
 from __future__ import annotations
 
@@ -15,11 +17,12 @@ from ..core.registry import register
 
 
 def _adaptive_indices(path: str, total: int, n: int) -> list[int]:
-    """累计变化等分位采样。返回 n 个升序帧号（含首帧）。"""
+    """Cumulative-change equal-quantile sampling. Returns n ascending frame
+    indices (first frame included)."""
     import cv2
     import numpy as np
 
-    cand_stride = max(1, total // 200)  # ≤200 个候选帧
+    cand_stride = max(1, total // 200)  # <=200 candidate frames
     cap = cv2.VideoCapture(path)
     cand_idx: list[int] = []
     diffs: list[float] = []
@@ -40,7 +43,7 @@ def _adaptive_indices(path: str, total: int, n: int) -> list[int]:
     cap.release()
     if len(cand_idx) <= n:
         return cand_idx or [0]
-    # importance = 变化量 + 0.5×均值基线（静止视频 → 等距）
+    # importance = change magnitude + 0.5x mean baseline (static video -> equidistant)
     diffs = np.array(diffs, dtype=np.float64)
     baseline = 0.5 * (diffs.mean() if diffs.mean() > 0 else 1.0)
     importance = diffs + baseline
@@ -81,14 +84,14 @@ def video_keyframes(ctx: PipelineContext) -> PipelineContext:
     sampling = str(video_cfg.get("sampling", "adaptive"))
     if sampling == "adaptive" and n > 1:
         indices = _adaptive_indices(ctx.source_file, info["frames"], n)
-    else:  # uniform：等距取 n 帧（含首尾附近）
+    else:  # uniform: n equidistant frames (near first and last included)
         indices = [round(i * (info["frames"] - 1) / max(1, n - 1)) for i in range(n)]
 
     out_dir = Path(ctx.source_file).parent / "keyframes"
     out_dir.mkdir(parents=True, exist_ok=True)
     cap = cv2.VideoCapture(ctx.source_file)
     keyframes = []
-    for i, frame_idx in enumerate(dict.fromkeys(indices)):  # 去重保序
+    for i, frame_idx in enumerate(dict.fromkeys(indices)):  # dedup, order-preserving
         cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
         ok, frame = cap.read()
         if not ok:

@@ -1,9 +1,10 @@
-"""SAM3 本地推理后端（M2 阶段B）。
+"""SAM3 local inference backend (M2 phase B).
 
-走 Hugging Face transformers 集成（纯 PyTorch，Mac MPS 可用），模型进程内
-常驻单例。设备选择：config `sam3.device: auto`（默认）= cuda > mps > cpu。
+Uses the Hugging Face transformers integration (pure PyTorch, works on Mac MPS);
+the model lives as an in-process resident singleton. Device selection: config
+`sam3.device: auto` (default) = cuda > mps > cpu.
 
-依赖：pip install 'omnisg[image]'；权重：omnisg models download sam3
+Deps: pip install 'omnisg[image]'; weights: omnisg models download sam3
 """
 from __future__ import annotations
 
@@ -11,15 +12,15 @@ import os
 import threading
 from typing import Optional
 
-# MPS 上个别算子未实现时回退 CPU 执行，避免整体报错（须在 torch 首次使用前设置）
+# Fall back to CPU for ops unimplemented on MPS instead of failing outright (must be set before torch is first used)
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
 SAM3_MODEL_ID = "facebook/sam3"
-SAM3_LOCAL_DIR = "checkpoints/sam3"  # omnisg models download sam3 的落盘位置
+SAM3_LOCAL_DIR = "checkpoints/sam3"  # where `omnisg models download sam3` puts the weights
 
 
 def _model_source(checkpoint_dir: Optional[str] = None) -> str:
-    """优先本地 checkpoints/sam3（或 config 指定目录），否则回退 HF id（走缓存）。"""
+    """Prefer local checkpoints/sam3 (or the config-specified dir); otherwise fall back to the HF id (uses the cache)."""
     from pathlib import Path
 
     local = Path(checkpoint_dir or SAM3_LOCAL_DIR)
@@ -32,7 +33,7 @@ _STATE: dict = {}
 
 
 def _load_hf_token() -> None:
-    """facebook/sam3 是 gated 仓库：从 .env 读入 HF_TOKEN（若有）。"""
+    """facebook/sam3 is a gated repo: read HF_TOKEN from .env (if present)."""
     from ..llm.client import _load_dotenv
 
     _load_dotenv()
@@ -63,7 +64,7 @@ def pick_device(preference: str = "auto") -> str:
 
 
 def _load(device: str, checkpoint_dir: Optional[str] = None):
-    """加载并缓存 Sam3 模型/处理器（进程内单例，首次调用较慢）。"""
+    """Load and cache the Sam3 model/processor (in-process singleton; first call is slow)."""
     with _LOCK:
         if _STATE.get("device") == device and "model" in _STATE:
             return _STATE["model"], _STATE["processor"]
@@ -90,10 +91,10 @@ def segment_concept(image_path: str, concept: str, *,
                     score_threshold: float = 0.5,
                     device: str = "auto",
                     checkpoint_dir: Optional[str] = None) -> list[dict]:
-    """SAM3 Promptable Concept Segmentation：text prompt → 该概念全部实例。
+    """SAM3 Promptable Concept Segmentation: text prompt → all instances of the concept.
 
-    返回 [{"mask": HxW bool ndarray, "box": [x0,y0,x1,y1] 像素, "score": float}]，
-    按 score 降序。
+    Returns [{"mask": HxW bool ndarray, "box": [x0,y0,x1,y1] pixels, "score": float}],
+    sorted by score descending.
     """
     _require_deps()
     import numpy as np
@@ -126,7 +127,7 @@ def segment_concept(image_path: str, concept: str, *,
             continue
         if boxes is not None:
             box = [float(v) for v in boxes[i].detach().to("cpu").tolist()]
-        else:  # 从 mask 推导 bbox
+        else:  # derive bbox from the mask
             ys, xs = np.where(mask)
             box = [float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())]
         score = float(scores[i]) if scores is not None else 1.0

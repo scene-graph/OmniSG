@@ -1,12 +1,16 @@
-"""Pointcloud pipeline, steps 1-2: 加载 + 多视角渲染（M5 路线A）。
+"""Pointcloud pipeline, steps 1-2: loading + multi-view rendering (M5 route A).
 
-pc_load：读 .ply/.pcd（识别 3RScan 标注点云的 objectId → GT 实例快速路径，
-semseg.v2.json 同目录时一并读 GT label 作为分割提示）；确定性降采样。
+pc_load: reads .ply/.pcd (recognizes the objectId of 3RScan annotated point
+clouds -> GT instance fast path; when semseg.v2.json sits in the same
+directory, also reads GT labels as segmentation hints); deterministic
+downsampling.
 
-pc_render_views：纯 numpy 点 splat 渲染 M 个虚拟视角（高仰角环绕 + 俯视，
-室内扫描无天花板可直接看进室内），每视角产出 RGB jpg（供 SAM3 / VLM）与
-像素→点索引映射（2D mask 反投影回 3D 的桥梁，存 ctx.state 不落盘）。
-渲染图与后续 artifacts 统一写 `<源文件名>_omnisg/` 目录。
+pc_render_views: pure-numpy point-splat rendering of M virtual views
+(high-elevation ring + top-down; indoor scans have no ceiling, so the camera
+sees straight into the room). Each view produces an RGB jpg (for SAM3 / VLM)
+and a pixel-to-point index mapping (the bridge for back-projecting 2D masks to
+3D, kept in ctx.state, not written to disk). Rendered views and subsequent
+artifacts all go to the `<source-stem>_omnisg/` directory.
 """
 from __future__ import annotations
 
@@ -72,8 +76,9 @@ def pc_render_views(ctx: PipelineContext) -> PipelineContext:
     size = int(cfg.get("render_size", 768))
     pc_dir = Path(ctx.state["pc_dir"])
 
-    # 有三角面 → 实心 mesh 渲染（剔除天花板后从高处看进室内，观感接近照片，
-    # SAM3/VLM 识别率远高于点阵 splat）；无面 → 点 splat
+    # triangle faces present -> solid mesh rendering (after ceiling stripping,
+    # looking into the room from above is close to a photo; SAM3/VLM
+    # recognition is far better than on point splats); no faces -> point splat
     faces = data.get("faces")
     render_faces = None
     if faces is not None:

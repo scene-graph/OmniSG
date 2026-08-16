@@ -1,4 +1,4 @@
-"""COCO RLE 编解码（omnisg/vision/rle.py）单元测试。"""
+"""Unit tests for COCO RLE encode/decode (omnisg/vision/rle.py)."""
 import numpy as np
 import pytest
 

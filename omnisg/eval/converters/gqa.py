@@ -1,9 +1,10 @@
-"""GQA sceneGraphs → 统一 SceneGraph schema 转换器（OmniSG-Design.md §8.2）。
+"""GQA sceneGraphs → unified SceneGraph schema converter (OmniSG-Design.md §8.2).
 
-不同数据集统一评测的方式：各数据集写一个转换器把原始标注转成统一 schema，
-评测器只认统一格式。GQA 原始格式：
+How different datasets share one evaluation: each dataset gets a converter that
+turns its raw annotations into the unified schema, and the evaluator only
+understands the unified format. GQA raw format:
   {image_id: {width, height, objects: {obj_id: {name, x, y, w, h,
-      attributes: [...], relations: [{name, object: 目标obj_id}]}}}}
+      attributes: [...], relations: [{name, object: target obj_id}]}}}}
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ def gqa_record_to_graph(image_id: str, record: dict) -> SceneGraph:
 
 def gqa_to_graphs(path: str, *, sample: Optional[int] = None,
                   seed: int = 42) -> tuple[list[str], list[SceneGraph]]:
-    """加载 GQA sceneGraphs json；sample 给定时确定性采样。返回 (image_ids, graphs)。"""
+    """Load the GQA sceneGraphs json; deterministic sampling when sample is given. Returns (image_ids, graphs)."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     ids = sorted(data)
     if sample and sample < len(ids):

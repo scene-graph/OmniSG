@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
 
             from omnisg.llm.client import _load_dotenv
 
-            _load_dotenv()  # gated 仓库需要 .env 里的 HF_TOKEN
+            _load_dotenv()  # gated repos need HF_TOKEN from .env
 
             repos = {
                 "sam3": ("facebook/sam3", "checkpoints/sam3"),

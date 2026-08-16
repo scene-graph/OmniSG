@@ -11,7 +11,8 @@ from __future__ import annotations
 from ..core.context import PipelineContext
 from ..core.registry import register
 
-# 同义归一化：key 命中后替换为 value（先做小写/去冠词等规整）
+# synonym normalization: replace key with value on hit (after lowercasing /
+# article stripping etc.)
 _SYNONYMS = {
     "is holding": "holding", "holds": "holding",
     "is wearing": "wearing", "wears": "wearing",
@@ -26,7 +27,7 @@ _SYNONYMS = {
     "is looking at": "looking at", "looks at": "looking at", "watching": "looking at",
 }
 
-# 逆关系对：两条互逆关系同时出现时只保留先出现的一条
+# inverse pairs: when both inverse relations appear, keep only the first one
 _INVERSE = {
     "left of": "right of", "right of": "left of",
     "above": "under", "under": "above",
@@ -47,10 +48,11 @@ def _normalize(predicate: str) -> str:
 
 
 def dedup_relations(relations: list[dict]) -> tuple[list[dict], int, int]:
-    """核心去冗余逻辑（谓词归一化 + 重复/对称/逆关系去重）。
+    """Core de-redundancy logic (predicate normalization + duplicate/symmetric/
+    inverse-relation dedup).
 
-    返回 (kept, merged, inverse_dropped)。供 rel_dedup 算子与视频逐帧 SG
-    （per_frame_sg 帧内去冗余）共用。
+    Returns (kept, merged, inverse_dropped). Shared by the rel_dedup operator
+    and the per-frame video SG (per_frame_sg in-frame dedup).
     """
     seen: set[tuple] = set()
     kept: list[dict] = []

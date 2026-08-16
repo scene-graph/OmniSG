@@ -1,6 +1,6 @@
-# OmniSG 模型注册表（OmniSG-Design.md §3.4）
-# 加模型 = 加一条记录。api_key 支持 ${ENV_VAR} 展开。
-# 默认 mock（离线可跑，用于开发/体验）；接入真实模型后把 default 改掉即可。
+# OmniSG model registry (OmniSG-Design.md §3.4)
+# Adding a model = adding one record. api_key supports ${ENV_VAR} expansion.
+# Default is mock (runs offline, for development/demo); after wiring up a real model, just change `default`.
 
 models:
   - name: gpt-4o
@@ -16,9 +16,9 @@ models:
     api_key: ${DASHSCOPE_API_KEY}
     capabilities: [text, vision]
 
-  # ---- 本地模型（vLLM / LMDeploy / SGLang / Ollama 的 OpenAI-compatible 服务）----
-  # 起服务后在此登记（或直接用网页 ⚙ API 面板的「Add model」，免改文件）。
-  # 本地端点通常无需 api_key（省略该字段即可）；图像/视频/3D 需要 vision 能力。
+  # ---- Local models (OpenAI-compatible servers from vLLM / LMDeploy / SGLang / Ollama) ----
+  # Register here after starting the server (or use "Add model" in the web ⚙ API panel, no file edits needed).
+  # Local endpoints usually need no api_key (just omit the field); image/video/3D require the vision capability.
   #
   # vLLM:     vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
   # - name: qwen-vl-local

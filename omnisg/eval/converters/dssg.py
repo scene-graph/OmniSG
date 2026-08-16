@@ -1,13 +1,14 @@
-"""3DSSG（3RScan）→ 统一 SceneGraph 转换器（M5-c）。
+"""3DSSG (3RScan) → unified SceneGraph converter (M5-c).
 
-GT 来源（一个 3RScan 场景目录 + 3DSSG 关系标注）：
-  - labels.instances.annotated.v2.ply — 逐顶点 objectId → GT 实例点集
+GT sources (a 3RScan scene directory + 3DSSG relationship annotations):
+  - labels.instances.annotated.v2.ply — per-vertex objectId → GT instance point sets
   - semseg.v2.json                    — objectId → label
   - relationships*.json               — {"scans": [{scan, objects, relationships:
                                          [[s_id, o_id, pred_idx, pred_name], ...]}]}
 
-节点 grounding 为 pc_segment：OBB 用与解析管线相同的 upright_obb（竖直
-朝上、yaw-only）从 GT 实例点集直接计算——pred/GT 同一约定，3D IoU 可比。
+Node grounding is pc_segment: the OBB is computed directly from the GT instance
+point set with the same upright_obb (upright, yaw-only) used by the parsing
+pipeline — pred/GT share one convention, so 3D IoU is comparable.
 """
 from __future__ import annotations
 
@@ -28,11 +29,11 @@ def _find_scan_entry(relationships_path: str, scan_id: str) -> Optional[dict]:
 
 def dssg_to_graph(scan_dir: str,
                   relationships_path: Optional[str] = None) -> SceneGraph:
-    """一个 3RScan 场景目录 → GT SceneGraph。
+    """One 3RScan scene directory → GT SceneGraph.
 
-    relationships_path 缺省时依次找 scan_dir 的父目录下
-    relationships.json / relationships_validation.json / relationships_train.json。
-    只保留关系标注涉及的（以及 semseg 中标注的）实例。
+    When relationships_path is omitted, look in scan_dir's parent directory for
+    relationships.json / relationships_validation.json / relationships_train.json in order.
+    Keep only instances involved in the relationship annotations (plus those annotated in semseg).
     """
     import numpy as np
 

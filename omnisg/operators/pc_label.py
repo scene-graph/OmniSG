@@ -1,11 +1,16 @@
-"""Pointcloud pipeline, step 4: 实例命名（多视角 crop → VLM 投票）。
+"""Pointcloud pipeline, step 4: instance naming (multi-view crops -> VLM voting).
 
-每个实例选**可见性最好**（投影像素最多）的 K 个渲染视角，裁剪该实例区域
-（含 20% 上下文 padding）分别送 VLM 命名，多数投票定 label——单视角的
-遮挡/歧义被投票抑制。双粒度命名与图像/文本模态一致：
-  label     —— 从 3DSSG 160 类词表中选（闭集对齐，评测可直接对标）
-  raw_label —— 自由的自然语言细粒度描述（"wooden office desk"）
-GT 上限模式下分割来自标注，但命名仍走 VLM（只解耦分割误差）。
+For each instance, pick the K rendered views with the **best visibility** (most
+projected pixels), crop the instance region (with 20% context padding), send
+each crop to the VLM for naming, and decide the label by majority vote --
+single-view occlusion/ambiguity is suppressed by the voting. Dual-granularity
+naming matches the image/text modalities:
+  label     -- chosen from the 3DSSG 160-class vocabulary (closed-set
+               alignment, directly benchmarkable in evaluation)
+  raw_label -- free-form fine-grained natural-language description
+               ("wooden office desk")
+In GT upper-bound mode segmentation comes from annotations, but naming still
+goes through the VLM (only segmentation error is decoupled).
 """
 from __future__ import annotations
 
@@ -74,9 +79,10 @@ def pc_label(ctx: PipelineContext) -> PipelineContext:
     if data is None or instances is None or not views:
         raise ValueError("pc_label requires pc + instances + views")
     cfg = ctx.config.get("pointcloud") or {}
-    # 上限研究模式：label_source=hint 直接采用分割阶段的提示（GT 模式 =
-    # semseg 标注名、sam3 模式 = 概念名），跳过 VLM——把命名误差从
-    # 分割/关系误差中剥离出来单独归因
+    # upper-bound study mode: label_source=hint adopts the segmentation-stage
+    # hints directly (gt mode = semseg annotation name, sam3 mode = concept
+    # name), skipping the VLM -- isolates naming error from segmentation/
+    # relation error for separate attribution
     if str(cfg.get("label_source", "vlm")) == "hint":
         instances = ctx.state["instances"]
         for inst in instances:
@@ -99,8 +105,9 @@ def pc_label(ctx: PipelineContext) -> PipelineContext:
     vocab = load_vocab()
     vocab_line = ", ".join(vocab)
 
-    # 每视角一次性算出各实例的像素分布（选最佳视角 + 裁剪都用它）
-    view_pix: list[np.ndarray] = []  # (H,W) 每像素实例 id（-1 空）
+    # per view, compute each instance's pixel distribution once (used for both
+    # best-view selection and cropping)
+    view_pix: list[np.ndarray] = []  # (H,W) per-pixel instance id (-1 empty)
     for v in views:
         im = v["index_map"]
         pix = np.where(im >= 0, instance_of_point[np.clip(im, 0, None)], -1)
@@ -119,8 +126,10 @@ def pc_label(ctx: PipelineContext) -> PipelineContext:
         out = pc_dir / f"crop_i{inst_id}_v{vi}.jpg"
         with Image.open(views[vi]["path"]) as im:
             arr = np.asarray(im.convert("RGB"), dtype=np.float32)
-            # 目标标记：非目标像素压暗（墙/地板这类大实例的 crop 覆盖全景，
-            # 不标记目标时 VLM 会去命名画面里最显眼的家具而非目标本身）
+            # target marking: darken non-target pixels (crops of large
+            # instances like wall/floor cover the whole scene; without marking
+            # the target, the VLM names the most salient furniture in view
+            # instead of the target itself)
             arr[~target] *= 0.35
             Image.fromarray(arr.astype(np.uint8)).crop(box).save(out, quality=90)
         return str(out)
@@ -154,7 +163,7 @@ def pc_label(ctx: PipelineContext) -> PipelineContext:
                 ballots.append({"label": label,
                                 "raw_label": (raw.get("raw_label") or "").strip(),
                                 "attributes": [a for a in raw.get("attributes", []) if a]})
-        if not ballots:  # VLM 全部失败：退回分割阶段的概念/GT 提示
+        if not ballots:  # all VLM calls failed: fall back to segmentation-stage concept/GT hint
             return {"label": inst.get("hint") or "object", "raw_label": None,
                     "attributes": [], "votes": 0}
         from collections import Counter

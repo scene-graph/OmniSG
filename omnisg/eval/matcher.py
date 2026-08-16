@@ -1,11 +1,11 @@
-"""开放词表标签匹配器（OmniSG-Design.md §8.1）。
+"""Open-vocabulary label matcher (OmniSG-Design.md §8.1).
 
-预测 label="man" vs GT "person" 不应算错。三档模式：
-  closed — 严格字符串相等（仅小写/空格规整；closed-vocab 基准协议用）
-  exact  — 规整化后字符串相等（含朴素单复数处理）
-  synset — WordNet 同义集/词元重叠（默认；语料缺失时自动降级 exact 并记录）
-  soft   — sentence embedding 余弦相似度 ≥ 阈值（需 sentence-transformers）
-报告中必须注明实际使用的模式（matcher.mode / matcher.notes）。
+Predicted label="man" vs GT "person" should not count as wrong. Modes:
+  closed — strict string equality (lowercase/whitespace normalization only; for closed-vocab benchmark protocols)
+  exact  — string equality after normalization (with naive singular/plural handling)
+  synset — WordNet synset/lemma overlap (default; auto-downgrades to exact when the corpus is missing, and records it)
+  soft   — sentence embedding cosine similarity ≥ threshold (needs sentence-transformers)
+The report must state the mode actually used (matcher.mode / matcher.notes).
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ class LabelMatcher:
                 wordnet.synsets("test")
             except LookupError:
                 nltk.download("wordnet", quiet=True)
-                wordnet.synsets("test")  # 二次验证，仍失败则抛 LookupError
+                wordnet.synsets("test")  # second check; raises LookupError if it still fails
             return wordnet
         except Exception:
             return None
@@ -80,7 +80,7 @@ class LabelMatcher:
         if na == nb:
             return True
         if self.mode == "closed":
-            return False  # closed-vocab：严格相等，无任何宽容
+            return False  # closed-vocab: strict equality, no leniency at all
         if _naive_singular(na) == _naive_singular(nb):
             return True
         if self.mode == "synset":
@@ -90,18 +90,18 @@ class LabelMatcher:
         return False
 
     def _synset_match(self, a: str, b: str) -> bool:
-        """同义集重叠，或一方是另一方 2 跳内的上位词（man→adult→person）。
-        方向性祖先判断，避免 cat/dog 这类共享上位的兄弟词误配。"""
+        """Synset overlap, or one side is a hypernym of the other within 2 hops (man→adult→person).
+        Directional ancestor check, to avoid mismatching siblings like cat/dog that share a hypernym."""
         syn_a, anc_a = self._synsets(a)
         syn_b, anc_b = self._synsets(b)
         return bool((syn_a & syn_b) or (syn_a & anc_b) or (syn_b & anc_a))
 
     @lru_cache(maxsize=4096)
     def _synsets(self, phrase: str) -> tuple[frozenset, frozenset]:
-        """返回 (同义集名集合, 2 跳内上位词名集合)。"""
+        """Returns (set of synset names, set of hypernym names within 2 hops)."""
         wn = self._wordnet
         keys, ancestors = set(), set()
-        # 整短语 + 末位中心词（"young girl" → 也查 "girl"）
+        # whole phrase + trailing head word ("young girl" → also look up "girl")
         candidates = [phrase.replace(" ", "_")]
         if " " in phrase:
             candidates.append(phrase.split()[-1])

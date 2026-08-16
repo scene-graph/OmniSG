@@ -62,7 +62,8 @@ def span_align(ctx: PipelineContext) -> PipelineContext:
                     claimed.append(occ)
                     spans.append(TextSpan(start=occ[0], end=occ[1]))
         if not spans:
-            # LLM 的 mention 在原文找不到（改写/幻觉）→ 用实体 name/label 兜底匹配
+            # LLM mention not found in source text (paraphrase/hallucination)
+            # -> fall back to matching the entity name/label
             source = "fallback"
             for candidate in dict.fromkeys([ent.get("name"), ent.get("label")]):
                 if not candidate:

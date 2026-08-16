@@ -1,22 +1,29 @@
-"""Pointcloud pipeline, steps 5-6: 关系推断 + 建图（M5 路线A）。
+"""Pointcloud pipeline, steps 5-6: relation inference + graph assembly (M5 route A).
 
-pc_relations —— 双层谓词（精度原则：能几何判定的绝不问 VLM）：
-  ① 几何层（确定性规则，按 3DSSG 定义，场景坐标系 z-up）：
-     supported by / standing on（支撑：footprint 重叠 + 竖直接触）、
-     attached to（与墙状实例贴合）、inside、close by、
-     bigger/smaller than、higher/lower than（支撑同胞间的比较）、
-     left/right/front/behind（同层同胞的场景系方位，A left B = A 在 B 左侧）
-  ② 语义层（VLM 仲裁，可选 config pointcloud.semantic_relations）：
-     对已有接触关系（support/attached）渲染两实体共视 crop，让 VLM 在
-     3DSSG 语义谓词子集（lying on / hanging on / leaning against …）中精化；
-     答 none 保持几何谓词。
-  谓词双粒度与图像/文本一致：predicate = 3DSSG 定义（评测可对标），
-  raw_predicate = 自然语言表达（"to the left of"、VLM 的自由短语）。
+pc_relations -- two-layer predicates (precision principle: never ask the VLM
+for what geometry can decide):
+  (1) Geometric layer (deterministic rules, per 3DSSG definitions, scene
+      coordinate frame z-up):
+      supported by / standing on (support: footprint overlap + vertical
+      contact), attached to (flush against a wall-like instance), inside,
+      close by, bigger/smaller than, higher/lower than (comparisons between
+      support siblings), left/right/front/behind (scene-frame direction among
+      same-level siblings, A left B = A is to the left of B)
+  (2) Semantic layer (VLM arbitration, optional via config
+      pointcloud.semantic_relations): for existing contact relations
+      (support/attached), render a co-visible crop of both entities and let
+      the VLM refine within the 3DSSG semantic predicate subset (lying on /
+      hanging on / leaning against ...); an answer of none keeps the
+      geometric predicate.
+  Predicate dual granularity matches image/text: predicate = 3DSSG definition
+  (benchmarkable in evaluation), raw_predicate = natural-language expression
+  ("to the left of", the VLM's free-form phrase).
 
-pc_build_graph —— 组装 SceneGraph（pc_segment grounding：竖直朝上 OBB，
-rotation=[yaw]；点索引写 sidecar npz），并落盘 viewer 用的二进制 artifacts
-（points.bin float32 xyz / colors.bin uint8 rgb / instances.bin uint16 逐点
-节点号+1，0=未分配），JSON 不装大数组。
+pc_build_graph -- assembles the SceneGraph (pc_segment grounding: upright OBB,
+rotation=[yaw]; point indices go to a sidecar npz) and writes the viewer's
+binary artifacts to disk (points.bin float32 xyz / colors.bin uint8 rgb /
+instances.bin uint16 per-point node id+1, 0=unassigned); no large arrays in
+the JSON.
 """
 from __future__ import annotations
 
@@ -28,7 +35,7 @@ from ..core.schema import (Box3D, Edge, Meta, Node, PCSegmentGrounding,
                            SceneGraph)
 from ..llm import LLMClient, resolve_model
 
-# 3DSSG 谓词 → 自然语言 raw 变体
+# 3DSSG predicate -> natural-language raw variant
 RAW_PRED = {
     "supported by": "on", "standing on": "standing on",
     "lying on": "lying on top of", "attached to": "mounted on",
@@ -44,7 +51,7 @@ RAW_PRED = {
     "hanging in": "hanging in", "cover": "covering",
 }
 
-# VLM 语义精化允许的谓词（3DSSG 语义子集）
+# predicates allowed for VLM semantic refinement (3DSSG semantic subset)
 _SEMANTIC_PREDS = ["standing on", "lying on", "hanging on", "leaning against",
                    "build in", "standing in", "lying in", "hanging in",
                    "cover", "connected to", "part of", "belonging to"]
@@ -72,7 +79,7 @@ _STRUCTURAL = {"floor", "wall", "ceiling"}
 
 
 def _stats(data, instances):
-    """每实例的几何量（AABB/质心/体积/footprint/墙地判定）。"""
+    """Per-instance geometric quantities (AABB/centroid/volume/footprint/wall-floor test)."""
     import numpy as np
 
     from ..vision import pointcloud as pc
@@ -121,18 +128,19 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
                       "raw_predicate": raw or RAW_PRED.get(p, p),
                       "confidence": conf})
 
-    # ① 支撑：A 底面与 B 在 A footprint 内的顶面竖直接触 + 覆盖率
+    # (1) support: A's bottom face in vertical contact with B's top face within
+    #     A's footprint + coverage ratio
     parent = [None] * n
     for a in range(n):
         best, best_ov = None, 0.0
         for b in range(n):
             if a == b or (st[a]["wall_like"] and st[b]["wall_like"]):
-                continue  # 墙-墙不构成支撑（相邻墙 footprint 会假重叠）
+                continue  # wall-wall is never support (adjacent wall footprints falsely overlap)
             ov = pc.footprint_overlap(st[a]["pts"], st[b]["pts"])
             if ov < 0.25 or st[b]["min"][2] > st[a]["min"][2] + 0.05:
                 continue
             under = st[b]["pts"]
-            # B 在 A footprint 范围内的最高点 ≈ 接触面高度
+            # B's highest point within A's footprint ~= contact-surface height
             in_fp = ((under[:, 0] >= st[a]["min"][0] - 0.05)
                      & (under[:, 0] <= st[a]["max"][0] + 0.05)
                      & (under[:, 1] >= st[a]["min"][1] - 0.05)
@@ -146,7 +154,7 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
         if best is not None:
             parent[a] = best
             if st[a]["wall_like"]:
-                pred = "attached to"  # 3DSSG 语义：墙"attached to"地板
+                pred = "attached to"  # 3DSSG semantics: wall "attached to" floor
             elif st[best]["floor_like"]:
                 pred = "standing on"
             else:
@@ -155,7 +163,7 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
 
     supported_pairs = {(e["subject"], e["object"]) for e in edges}
 
-    # ② attached to：与墙状实例贴合（无支撑关系时）
+    # (2) attached to: flush against a wall-like instance (when no support relation)
     for a in range(n):
         if parent[a] is not None:
             continue
@@ -170,7 +178,7 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
 
     related = supported_pairs | {(e["subject"], e["object"]) for e in edges}
 
-    # ③ inside / close by（结构件之外的实体对）
+    # (3) inside / close by (entity pairs excluding structural elements)
     for a in range(n):
         for b in range(n):
             if a == b or (a, b) in related or (b, a) in related:
@@ -180,8 +188,10 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
             if inside.mean() >= 0.9 and st[a]["volume"] < 0.5 * st[b]["volume"]:
                 add(a, "inside", b)
                 related.add((a, b))
-    # close by：非结构件（墙/地板与一切都"近"）、距离门控、且每实体只保留
-    # 最近的 K 个邻居（密集房间里 0.5m 内的实体对是 O(n²) 的，全发边没法看）
+    # close by: non-structural only (wall/floor are "close" to everything),
+    # distance-gated, and each entity keeps only its K nearest neighbors
+    # (in a dense room, entity pairs within 0.5m are O(n^2); emitting all
+    # edges is unreadable)
     close_cands = []
     for a in range(n):
         for b in range(a + 1, n):
@@ -203,9 +213,11 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
             close_count[a] += 1
             close_count[b] += 1
 
-    # ④ 支撑同胞间：比较级 + 场景系方位（3DSSG 定义：A left B = A 在 B 左侧）。
-    #    只对空间上确实相邻的同胞发（水平距 ≤ comparative_dist）——密集房间
-    #    30+ 个实体都站在地板上，无门控会 O(n²) 爆炸
+    # (4) between support siblings: comparatives + scene-frame direction (3DSSG
+    #    definition: A left B = A is to the left of B). Only emitted for
+    #    siblings genuinely adjacent in space (horizontal distance <=
+    #    comparative_dist) -- in a dense room 30+ entities all stand on the
+    #    floor, and without gating this explodes O(n^2)
     if bool(cfg.get("comparatives", True)):
         comp_dist = float(cfg.get("comparative_dist", 1.5))
         for a in range(n):
@@ -231,7 +243,8 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
                     elif abs(delta[1]) >= 0.2:
                         add(a, "front" if delta[1] > 0 else "behind", b)
 
-    # ⑤ 语义精化：接触关系交给 VLM 在 3DSSG 语义子集中细化（mock 返回 none）
+    # (5) semantic refinement: contact relations go to the VLM for refinement
+    #     within the 3DSSG semantic subset (mock returns none)
     refined = 0
     if bool(cfg.get("semantic_relations", True)):
         entry = resolve_model(ctx.model, ctx.config.get("registry"))
@@ -275,7 +288,7 @@ def pc_relations(ctx: PipelineContext) -> PipelineContext:
 
 
 def _pair_crop(ctx: PipelineContext, a: int, b: int):
-    """两实例共视最佳视角的联合裁剪（供语义精化）。"""
+    """Union crop of the best co-visible view of two instances (for semantic refinement)."""
     import numpy as np
     from PIL import Image
 
@@ -318,11 +331,11 @@ def pc_build_graph(ctx: PipelineContext) -> PipelineContext:
         raise ValueError("pc_build_graph requires pc + instances + pc_edges")
     pc_dir = Path(ctx.state["pc_dir"])
 
-    # viewer 二进制 artifacts + 点索引 sidecar
+    # viewer binary artifacts + point-index sidecar
     points = data["points"].astype(np.float32)
     colors = (data["colors"] if data["colors"] is not None
               else np.full((len(points), 3), 150, dtype=np.uint8))
-    inst_arr = np.zeros(len(points), dtype=np.uint16)  # 0 = 未分配
+    inst_arr = np.zeros(len(points), dtype=np.uint16)  # 0 = unassigned
     npz_payload = {}
     for i, inst in enumerate(instances):
         inst_arr[inst["point_idx"]] = i + 1
@@ -331,7 +344,7 @@ def pc_build_graph(ctx: PipelineContext) -> PipelineContext:
     colors.astype(np.uint8).tofile(pc_dir / "colors.bin")
     inst_arr.tofile(pc_dir / "instances.bin")
     faces = data.get("faces")
-    if faces is not None:  # viewer 实心三角网格渲染（索引只引用原始顶点）
+    if faces is not None:  # viewer solid triangle-mesh rendering (indices into original vertices)
         faces.astype(np.uint32).tofile(pc_dir / "faces.bin")
     np.savez_compressed(pc_dir / "instances.npz", **npz_payload)
     uri = f"{pc_dir.name}/instances.npz"
@@ -347,7 +360,7 @@ def pc_build_graph(ctx: PipelineContext) -> PipelineContext:
             grounding=PCSegmentGrounding(
                 bbox3d=Box3D(center=[round(c, 3) for c in obb["center"]],
                              size=[round(s, 3) for s in obb["size"]],
-                             rotation=[round(obb["yaw"], 4)]),  # [yaw] z 轴弧度
+                             rotation=[round(obb["yaw"], 4)]),  # [yaw] radians about z-axis
                 point_indices_uri=uri),
         ))
     edges = []

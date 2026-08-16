@@ -1,13 +1,17 @@
-"""点云基础库（M5 路线A，OmniSG-Design.md §4.4）。
+"""Point cloud foundation library (M5 route A, OmniSG-Design.md §4.4).
 
-三块能力，全部 numpy/scipy 实现、零 CUDA 依赖：
-  1. 读取：.ply（plyfile，ascii/binary 均可；识别 3RScan 标注字段 objectId
-     作为 GT 实例的快速路径）与 ascii .pcd；超大点云确定性降采样。
-  2. 多视角渲染：纯 numpy 点 splat 渲染（painter's algorithm，远→近覆盖），
-     同时产出 **像素→点索引映射** —— 2D 分割 mask 反投影回 3D 点集靠它，
-     不需要真实深度图。室内扫描通常无天花板，相机取高仰角环绕 + 俯视。
-  3. 几何：上下文无关的工具（竖直朝上 OBB、点集聚类、footprint 重叠等），
-     供实例分割兜底与几何谓词计算使用。
+Three capability blocks, all numpy/scipy, zero CUDA dependencies:
+  1. Loading: .ply (plyfile, ascii/binary; recognizes the 3RScan annotation field
+     objectId as a fast path to GT instances) and ascii .pcd; deterministic
+     downsampling for very large point clouds.
+  2. Multi-view rendering: pure-numpy point splat rendering (painter's algorithm,
+     far→near overwrite) that also produces a **pixel→point index map** — this is
+     what back-projects 2D segmentation masks onto 3D point sets, with no real
+     depth map required. Indoor scans usually lack a ceiling, so cameras use a
+     high-elevation ring plus top-down views.
+  3. Geometry: context-free utilities (upright (yaw-only) OBB, point clustering,
+     footprint overlap, etc.) for instance-segmentation fallback and geometric
+     predicate computation.
 """
 from __future__ import annotations
 
@@ -17,9 +21,10 @@ from typing import Optional
 import numpy as np
 
 def _quiet_matmul():
-    """macOS Accelerate 对 matmul 会产生伪 divide/overflow RuntimeWarning
-    （输入输出均为有限值）；在具体矩阵运算处局部静默。每次调用新建
-    errstate 实例（同一实例并发复用非线程安全）。"""
+    """macOS Accelerate emits spurious divide/overflow RuntimeWarnings for matmul
+    (inputs and outputs are all finite); silence them locally around the specific
+    matrix ops. A fresh errstate instance per call (reusing one instance
+    concurrently is not thread-safe)."""
     return np.errstate(divide="ignore", over="ignore", invalid="ignore")
 
 # ------------------------------------------------------------------- loading
@@ -27,15 +32,19 @@ def _quiet_matmul():
 
 def load_pointcloud(path: str, max_points: int = 400_000,
                     densify_to: int = 0, seed: int = 0) -> dict:
-    """读点云 → {points float32 (N,3), colors uint8 (N,3)|None,
+    """Load a point cloud → {points float32 (N,3), colors uint8 (N,3)|None,
     gt_instance int32 (N,)|None, gt_labels {id: label}|None,
-    faces uint32 (F,3)|None, true_colors bool}。
+    faces uint32 (F,3)|None, true_colors bool}.
 
-    - PLY 带三角面（3RScan 标注点云本质是 mesh）时保留 faces 供实心渲染；
-      同目录有带纹理 obj 时从纹理采样**真实外观颜色**替换实例假色；
-    - densify_to > 顶点数时在面上加密采样表面点（附加在原顶点之后，
-      faces 索引不受影响）——虚拟视角渲染更实、SAM3/VLM 输入更清晰；
-    - 超过 max_points 才降采样（此时 faces 失效丢弃）。固定 seed 可复现。
+    - When the PLY carries triangle faces (3RScan annotated point clouds are
+      really meshes), keep faces for solid rendering; if a textured obj sits in
+      the same directory, sample **true appearance colors** from the texture to
+      replace the fake instance colors;
+    - When densify_to > vertex count, densify by sampling surface points on the
+      faces (appended after the original vertices, so face indices are
+      unaffected) — virtual-view renders look more solid and SAM3/VLM inputs are clearer;
+    - Downsample only above max_points (faces become invalid and are dropped).
+      Fixed seed for reproducibility.
     """
     p = Path(path)
     if p.suffix.lower() == ".ply":
@@ -61,7 +70,7 @@ def load_pointcloud(path: str, max_points: int = 400_000,
         for key in ("points", "colors", "gt_instance"):
             if data.get(key) is not None:
                 data[key] = data[key][idx]
-        data["faces"] = None  # 顶点被抽稀，面索引失效
+        data["faces"] = None  # vertices were thinned; face indices are invalid
         data["n_base"] = max_points
     elif data.get("faces") is not None and densify_to > n:
         extra = min(densify_to, max_points) - n
@@ -87,7 +96,7 @@ def _load_ply(p: Path) -> dict:
     if {"red", "green", "blue"} <= set(names):
         colors = np.stack([v["red"], v["green"], v["blue"]], axis=1).astype(np.uint8)
     gt_instance = None
-    if "objectId" in names:  # 3RScan 标注点云：逐顶点 GT 实例 id
+    if "objectId" in names:  # 3RScan annotated point cloud: per-vertex GT instance id
         gt_instance = np.asarray(v["objectId"], dtype=np.int32)
     faces = None
     if "face" in [el.name for el in ply.elements]:
@@ -102,8 +111,9 @@ def _load_ply(p: Path) -> dict:
 
 
 def _true_colors_from_mesh(ply_path: Path, points: np.ndarray) -> Optional[np.ndarray]:
-    """3RScan：标注 PLY 的 RGB 是实例假色；从同目录带纹理的
-    mesh.refined.v2.obj 采样每个顶点的真实外观颜色（顶点序一致时启用）。"""
+    """3RScan: the annotated PLY's RGB is fake instance coloring; sample each
+    vertex's true appearance color from the textured mesh.refined.v2.obj in the
+    same directory (enabled only when vertex order matches)."""
     obj_path = next(iter(sorted(ply_path.parent.glob("*.obj"))), None)
     if obj_path is None:
         return None
@@ -131,8 +141,8 @@ def _true_colors_from_mesh(ply_path: Path, points: np.ndarray) -> Optional[np.nd
             return None
         verts_arr = np.asarray(verts, dtype=np.float32)
         if float(np.abs(verts_arr[:1000] - points[:1000]).max()) > 1e-2:
-            return None  # 顶点序不一致，放弃（避免错误着色）
-        # 纹理：mtl 的 map_Kd，缺失时找同目录 png
+            return None  # vertex order mismatch; give up (avoid mis-coloring)
+        # Texture: the mtl's map_Kd; if missing, look for a png in the same directory
         mtl = next(iter(sorted(ply_path.parent.glob("*.mtl"))), None)
         if mtl is not None:
             for line in mtl.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -162,9 +172,9 @@ def densify_mesh(points: np.ndarray, colors: Optional[np.ndarray],
                  faces: np.ndarray, extra: int,
                  gt_instance: Optional[np.ndarray] = None,
                  seed: int = 0) -> tuple:
-    """按面积加权在三角面上采样 extra 个表面点（重心插值颜色，实例取最近角点）。
+    """Sample extra surface points on triangle faces, area-weighted (barycentric-interpolated colors; instance id from the nearest corner).
 
-    返回 (new_points, new_colors, new_gt)——只含新增点，供调用方 append。"""
+    Returns (new_points, new_colors, new_gt) — new points only, for the caller to append."""
     rng = np.random.default_rng(seed)
     a = points[faces[:, 0]].astype(np.float64)
     b = points[faces[:, 1]].astype(np.float64)
@@ -177,7 +187,7 @@ def densify_mesh(points: np.ndarray, colors: Optional[np.ndarray],
     pick = rng.choice(len(faces), size=extra, p=areas / total)
     r1 = np.sqrt(rng.random(extra))
     r2 = rng.random(extra)
-    w0, w1, w2 = 1 - r1, r1 * (1 - r2), r1 * r2  # 均匀重心坐标
+    w0, w1, w2 = 1 - r1, r1 * (1 - r2), r1 * r2  # uniform barycentric coordinates
     pts = (a[pick] * w0[:, None] + b[pick] * w1[:, None] + c[pick] * w2[:, None])
     cols = None
     if colors is not None:
@@ -187,12 +197,12 @@ def densify_mesh(points: np.ndarray, colors: Optional[np.ndarray],
     gt = None
     if gt_instance is not None:
         corner = np.argmax(np.stack([w0, w1, w2], axis=1), axis=1)
-        gt = gt_instance[faces[pick, corner]]  # 逐行取权重最大的角点实例
+        gt = gt_instance[faces[pick, corner]]  # per row, take the instance of the highest-weight corner
     return pts.astype(np.float32), cols, gt
 
 
 def _load_sibling_labels(p: Path) -> Optional[dict]:
-    """3RScan 场景目录里的 semseg.v2.json → {objectId: label}。"""
+    """semseg.v2.json in the 3RScan scene directory → {objectId: label}."""
     import json
 
     for cand in ("semseg.v2.json", "semseg.json"):
@@ -208,7 +218,7 @@ def _load_sibling_labels(p: Path) -> Optional[dict]:
 
 
 def _load_pcd_ascii(p: Path) -> dict:
-    """最小 ascii .pcd 解析（x y z [rgb]）；binary pcd 暂不支持。"""
+    """Minimal ascii .pcd parser (x y z [rgb]); binary pcd not supported yet."""
     fields, count, data_start, binary = [], 0, 0, False
     lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
     for i, line in enumerate(lines):
@@ -231,7 +241,7 @@ def _load_pcd_ascii(p: Path) -> dict:
     ix, iy, iz = fields.index("x"), fields.index("y"), fields.index("z")
     points = rows[:, [ix, iy, iz]].astype(np.float32)
     colors = None
-    if "rgb" in fields:  # pcl packed float rgb
+    if "rgb" in fields:  # PCL packed float rgb
         packed = rows[:, fields.index("rgb")].astype(np.float32).view(np.uint32)
         colors = np.stack([(packed >> 16) & 255, (packed >> 8) & 255,
                            packed & 255], axis=1).astype(np.uint8)
@@ -244,7 +254,7 @@ def _load_pcd_ascii(p: Path) -> dict:
 
 def make_views(points: np.ndarray, n_ring: int = 8, n_top: int = 1,
                elevation_deg: float = 50.0) -> list[dict]:
-    """环绕 + 俯视相机位姿。室内扫描无天花板，从上方看进去不被墙挡。"""
+    """Ring + top-down camera poses. Indoor scans have no ceiling, so looking in from above avoids wall occlusion."""
     center = points.mean(axis=0)
     extent = float(np.linalg.norm(points.max(axis=0) - points.min(axis=0)))
     radius = max(extent * 0.9, 1.0)
@@ -256,7 +266,7 @@ def make_views(points: np.ndarray, n_ring: int = 8, n_top: int = 1,
                                           np.sin(az) * np.cos(el), np.sin(el)])
         views.append({"name": f"ring_{i}", "pos": pos, "target": center})
     for j in range(n_top):
-        # 俯视略微偏移，避免正上方无参照
+        # offset the top-down view slightly; straight overhead lacks reference cues
         off = np.array([0.15 * radius * (j - (n_top - 1) / 2), 0.05 * radius, 0])
         views.append({"name": f"top_{j}",
                       "pos": center + off + np.array([0, 0, radius]),
@@ -268,10 +278,12 @@ def render_view(points: np.ndarray, colors: Optional[np.ndarray],
                 cam_pos: np.ndarray, target: np.ndarray,
                 width: int = 768, height: int = 768, fov_deg: float = 60.0,
                 splat: int = 2) -> tuple[np.ndarray, np.ndarray]:
-    """numpy 点 splat 渲染。返回 (rgb uint8 (H,W,3), index_map int32 (H,W))。
+    """numpy point splat rendering. Returns (rgb uint8 (H,W,3), index_map int32 (H,W)).
 
-    index_map[y, x] = 该像素最近点的下标（-1 = 空）——2D mask 反投影的桥梁。
-    painter's algorithm：按深度远→近排序后散射赋值，近点自然覆盖远点。
+    index_map[y, x] = index of the nearest point at that pixel (-1 = empty) — the
+    bridge for back-projecting 2D masks.
+    Painter's algorithm: sort by depth far→near, then scatter-assign so near
+    points naturally overwrite far ones.
     """
     fwd = target - cam_pos
     fwd = fwd / (np.linalg.norm(fwd) + 1e-9)
@@ -294,7 +306,7 @@ def render_view(points: np.ndarray, colors: Optional[np.ndarray],
     valid &= (px >= 0) & (px < width) & (py >= 0) & (py < height)
 
     idx = np.nonzero(valid)[0]
-    order = idx[np.argsort(-z[idx])]  # 远 → 近
+    order = idx[np.argsort(-z[idx])]  # far → near
     rgb = np.full((height, width, 3), 245, dtype=np.uint8)
     index_map = np.full((height, width), -1, dtype=np.int32)
     cols = (colors if colors is not None
@@ -326,13 +338,15 @@ def render_mesh_view(points: np.ndarray, colors: Optional[np.ndarray],
                      faces: np.ndarray, cam_pos: np.ndarray, target: np.ndarray,
                      width: int = 768, height: int = 768,
                      fov_deg: float = 60.0) -> tuple[np.ndarray, np.ndarray]:
-    """实心三角网格渲染（painter's algorithm + 平坦着色 + 轻微 Lambert 光照）。
+    """Solid triangle-mesh rendering (painter's algorithm + flat shading + mild Lambert lighting).
 
-    点 splat 的"点阵图"离照片分布太远，SAM3/VLM 识别率低；有三角面时用
-    实心渲染，观感接近论文里的 mesh 截图。返回 (rgb, index_map)，
-    index_map[y,x] = 该像素三角面的首顶点下标（-1 空）——反投影语义与
-    render_view 一致。PIL C 层逐面多边形填充，双图（颜色 + 面id）同序绘制
-    保证遮挡一致。
+    Point-splat "dot matrix" images are too far from the photo distribution, so
+    SAM3/VLM recognition suffers; when triangle faces exist, solid rendering looks
+    close to mesh screenshots in papers. Returns (rgb, index_map), where
+    index_map[y,x] = first-vertex index of the triangle at that pixel (-1 = empty)
+    — back-projection semantics identical to render_view. Per-face polygon fill in
+    PIL's C layer; both images (color + face id) are drawn in the same order so
+    occlusion stays consistent.
     """
     from PIL import Image, ImageDraw
 
@@ -350,19 +364,19 @@ def render_mesh_view(points: np.ndarray, colors: Optional[np.ndarray],
 
     fa, fb, fc = faces[:, 0], faces[:, 1], faces[:, 2]
     ok = v_ok[fa] & v_ok[fb] & v_ok[fc]
-    # 画面外整面剔除（部分出框由 PIL 裁剪）
+    # cull faces entirely off-screen (partially off-screen ones are clipped by PIL)
     fx = np.stack([px[fa], px[fb], px[fc]], axis=1)
     fy = np.stack([py[fa], py[fb], py[fc]], axis=1)
     ok &= (fx.max(axis=1) >= 0) & (fx.min(axis=1) < width)
     ok &= (fy.max(axis=1) >= 0) & (fy.min(axis=1) < height)
     idx = np.nonzero(ok)[0]
     depth = (z[fa[idx]] + z[fb[idx]] + z[fc[idx]]) / 3
-    order = idx[np.argsort(-depth)]  # 远 → 近
+    order = idx[np.argsort(-depth)]  # far → near
 
     cols = (colors if colors is not None
             else np.full((len(points), 3), 150, dtype=np.uint8)).astype(np.float64)
     face_col = (cols[fa[order]] + cols[fb[order]] + cols[fc[order]]) / 3
-    # 轻微光照：面法线与固定光向的夹角调制亮度（0.72–1.0），给形状立体感
+    # Mild lighting: modulate brightness (0.72–1.0) by the angle between face normal and a fixed light direction, giving shapes depth
     light = np.array([0.35, 0.25, 0.9])
     light = light / np.linalg.norm(light)
     with _quiet_matmul():
@@ -387,10 +401,11 @@ def render_mesh_view(points: np.ndarray, colors: Optional[np.ndarray],
 
 
 def strip_ceiling_faces(points: np.ndarray, faces: np.ndarray) -> np.ndarray:
-    """剔除天花板类面片（法线近竖直 + 位于房间高度上部）。
+    """Strip ceiling-like faces (near-vertical normal + located in the upper part of the room height).
 
-    实心渲染从室外视角会被封顶的房间挡住；去掉天花板、保留墙面后，
-    高仰角环绕/俯视即可看进室内（墙面法线水平，不受影响）。
+    Solid rendering from outside is blocked by a roofed room; after removing the
+    ceiling while keeping walls, high-elevation ring / top-down views can see into
+    the room (wall normals are horizontal, so walls are unaffected).
     """
     z = points[:, 2]
     z_floor = float(np.percentile(z, 1))
@@ -406,7 +421,7 @@ def strip_ceiling_faces(points: np.ndarray, faces: np.ndarray) -> np.ndarray:
 
 
 def backproject_mask(mask: np.ndarray, index_map: np.ndarray) -> np.ndarray:
-    """2D bool mask → 3D 点下标数组（升序去重）。"""
+    """2D bool mask → array of 3D point indices (sorted ascending, deduplicated)."""
     ids = index_map[mask]
     ids = ids[ids >= 0]
     return np.unique(ids)
@@ -416,11 +431,11 @@ def backproject_mask(mask: np.ndarray, index_map: np.ndarray) -> np.ndarray:
 
 
 def upright_obb(points: np.ndarray) -> dict:
-    """竖直朝上（yaw-only）OBB：xy 平面 PCA 定朝向，z 轴保持竖直。
+    """Upright (yaw-only) OBB: PCA in the xy plane sets the orientation, the z axis stays vertical.
 
-    返回 {center [3], size [3], yaw float}；schema Box3D.rotation 存 [yaw]。
+    Returns {center [3], size [3], yaw float}; schema Box3D.rotation stores [yaw].
     """
-    xy = points[:, :2].astype(np.float64)  # Accelerate 的混合精度 matmul 有伪警告
+    xy = points[:, :2].astype(np.float64)  # Accelerate's mixed-precision matmul emits spurious warnings
     mean = xy.mean(axis=0)
     cov = np.cov((xy - mean).T) if len(xy) > 1 else np.eye(2)
     evals, evecs = np.linalg.eigh(cov)
@@ -440,7 +455,7 @@ def upright_obb(points: np.ndarray) -> dict:
 
 
 def cluster_dbscan(points: np.ndarray, eps: float, min_points: int) -> np.ndarray:
-    """cKDTree 上的简易 DBSCAN（返回 (N,) 标签，-1 = 噪声）。"""
+    """Simple DBSCAN over a cKDTree (returns (N,) labels, -1 = noise)."""
     from scipy.spatial import cKDTree
 
     tree = cKDTree(points)
@@ -448,7 +463,7 @@ def cluster_dbscan(points: np.ndarray, eps: float, min_points: int) -> np.ndarra
     labels = np.full(n, -1, dtype=np.int32)
     visited = np.zeros(n, dtype=bool)
     cluster = 0
-    neighbors_of = tree.query_ball_point  # 惰性查询，避免一次性 N×N
+    neighbors_of = tree.query_ball_point  # lazy queries; avoids a one-shot N×N
     for i in range(n):
         if visited[i]:
             continue
@@ -456,7 +471,7 @@ def cluster_dbscan(points: np.ndarray, eps: float, min_points: int) -> np.ndarra
         if len(seeds) < min_points:
             visited[i] = True
             continue
-        # BFS 扩张
+        # BFS expansion
         labels[i] = cluster
         visited[i] = True
         queue = [j for j in seeds if not visited[j]]
@@ -475,7 +490,7 @@ def cluster_dbscan(points: np.ndarray, eps: float, min_points: int) -> np.ndarra
 
 def footprint_overlap(points_a: np.ndarray, points_b: np.ndarray,
                       grid: float = 0.05) -> float:
-    """A 的 xy 投影 footprint 被 B 覆盖的比例（栅格化近似）。"""
+    """Fraction of A's xy-projected footprint covered by B (rasterized approximation)."""
     def cells(pts):
         return set(map(tuple, np.floor(pts[:, :2] / grid).astype(np.int64)))
 
@@ -486,6 +501,6 @@ def footprint_overlap(points_a: np.ndarray, points_b: np.ndarray,
 
 
 def aabb_distance(min_a, max_a, min_b, max_b) -> float:
-    """两 AABB 的最小间距（相交为 0）。"""
+    """Minimum gap between two AABBs (0 if intersecting)."""
     gap = np.maximum(0.0, np.maximum(min_a - max_b, min_b - max_a))
     return float(np.linalg.norm(gap))

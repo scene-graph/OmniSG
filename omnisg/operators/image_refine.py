@@ -1,13 +1,17 @@
 """Image modality, step 4: visual-evidence relation & naming refinement.
 
-两种模式（config: refine_batch，默认 false = 精确模式）：
+Two modes (config: refine_batch, default false = precise mode):
 
-- 精确模式（逐 pair）：对每条关系，裁剪 subject/object 两个 bbox 的联合区域
-  （加 padding）送 VLM 放大精读——重审谓词（去笼统化）并为两端实体给出
-  细粒度命名 raw_label。每条边一次调用，小线程池并行。
-- batch 模式：整图 + 全部草稿关系一次调用，省 API 费用，精度略降。
+- Precise mode (per pair): for each relation, crop the union region of the
+  subject/object bboxes (with padding) and send it to the VLM for a zoomed-in
+  close read -- re-examine the predicate (de-genericize) and give both entities
+  fine-grained names in raw_label. One call per edge, small thread pool in
+  parallel.
+- Batch mode: full image + all draft relations in one call; saves API cost,
+  slightly lower accuracy.
 
-label 始终保持粗类别（person…），细粒度命名写入 node.raw_label（elderly lady…）。
+label always keeps the coarse category (person...); fine-grained naming goes
+into node.raw_label (elderly lady...).
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from ..core.registry import register
 from ..core.schema import Edge, SceneGraph
 from ..llm import LLMClient, resolve_model
 
-# ---------------------------------------------------------------- 逐 pair 模式
+# ---------------------------------------------------------------- per-pair mode
 
 PAIR_SYSTEM_PROMPT = """\
 You are refining ONE relation of a scene graph using visual evidence. The image
@@ -53,8 +57,9 @@ Pair: {pair}"""
 
 def _crop_pair(source_file: str, box_a: Optional[list], box_b: Optional[list],
                pad_ratio: float = 0.25):
-    """裁剪两 bbox 的联合区域（带 padding）。返回 (临时文件路径, 裁剪原点 x, y)；
-    任一 bbox 缺失则返回整图（不裁剪）。"""
+    """Crop the union region of two bboxes (with padding). Returns (temp file
+    path, crop origin x, y); if either bbox is missing, returns the full image
+    (no crop)."""
     from PIL import Image
 
     with Image.open(source_file) as im:
@@ -100,7 +105,7 @@ def _refine_pair(client: LLMClient, graph: SceneGraph, source_file: str,
                                 PAIR_USER_TEMPLATE.format(pair=json.dumps(pair, ensure_ascii=False)),
                                 images=[image])
     except Exception:
-        return None  # 单 pair 失败不拖垮整步
+        return None  # one failed pair must not sink the whole step
     finally:
         if crop_path:
             try:
@@ -130,7 +135,7 @@ def _run_pairwise(client: LLMClient, ctx: PipelineContext) -> tuple[int, int, li
                              (edge.object, "object_fine_label")):
             fine = (res.get(key) or "").strip().lower()
             if fine and node_id not in fine_by_node:
-                fine_by_node[node_id] = fine  # 同一节点出现在多条边时取首个命名
+                fine_by_node[node_id] = fine  # first name wins if node is in multiple edges
     for node in graph.nodes:
         fine = fine_by_node.get(node.id)
         if fine and fine != node.label:
@@ -139,7 +144,7 @@ def _run_pairwise(client: LLMClient, ctx: PipelineContext) -> tuple[int, int, li
     return refined, named, changes
 
 
-# ---------------------------------------------------------------- batch 模式
+# ---------------------------------------------------------------- batch mode
 
 BATCH_SYSTEM_PROMPT = """\
 You are refining a draft scene graph against the actual image.

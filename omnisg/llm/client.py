@@ -70,7 +70,7 @@ def save_override(name: str, api_key: Optional[str] = None,
                   base_url: Optional[str] = None) -> None:
     """Persist a per-model override (web settings UI / CLI). Empty values ignored.
 
-    对自定义模型直接改写其条目；对内置模型写入 overrides 段。"""
+    Custom models get their entry rewritten in place; built-in models go into the overrides section."""
     data = _load_local()
     custom = next((m for m in data.get("custom_models") or []
                    if m.get("name") == name), None)
@@ -108,7 +108,7 @@ def _save_local(data: dict) -> None:
 def save_custom_model(name: str, model_id: str, base_url: str,
                       api_key: Optional[str] = None,
                       vision: bool = True) -> None:
-    """网页「Add model」：新增/更新一个用户自定义模型（OpenAI-compatible）。"""
+    """Web "Add model": create/update a user-defined custom model (OpenAI-compatible)."""
     name = name.strip()
     if not name or not model_id.strip() or not base_url.strip():
         raise ValueError("name, model_id and base_url are all required")
@@ -123,7 +123,7 @@ def save_custom_model(name: str, model_id: str, base_url: str,
     }
     if api_key and api_key.strip():
         entry["api_key"] = api_key.strip()
-    else:  # 保留已存 key（编辑同名模型不填 key = 不修改）
+    else:  # keep the stored key (editing a same-named model with an empty key = leave it unchanged)
         prev = next((m for m in customs if m.get("name") == name), None)
         if prev and prev.get("api_key"):
             entry["api_key"] = prev["api_key"]
@@ -132,7 +132,7 @@ def save_custom_model(name: str, model_id: str, base_url: str,
 
 
 def remove_custom_model(name: str) -> bool:
-    """删除自定义模型（内置模型不可删）。返回是否删除了条目。"""
+    """Delete a custom model (built-in models cannot be deleted). Returns whether an entry was removed."""
     data = _load_local()
     customs = data.get("custom_models") or []
     kept = [m for m in customs if m.get("name") != name]
@@ -209,7 +209,7 @@ def model_status(entry: dict) -> dict:
         "key_set": bool(key) or entry["provider"] == "mock",
         "key_preview": mask_key(key),
         "key_env": env_vars[0] if env_vars else None,
-        "custom": bool(entry.get("custom")),  # 用户自定义模型（可删除）
+        "custom": bool(entry.get("custom")),  # user-defined custom model (deletable)
     }
 
 
@@ -245,9 +245,11 @@ class LLMClient:
     def _post_chat(self, payload: dict, timeout: Optional[float] = None) -> httpx.Response:
         base_url, headers = self._endpoint()
         deadline = timeout or self.timeout
-        # 硬性总时长截止：httpx 的 read 超时按"字节间隔"计时，滴流响应的
-        # 中转服务会让请求无限挂起（vision 大请求尤其常见）。把请求放进
-        # 守护线程，超过总限时直接放弃并给出明确错误。
+        # Hard total-duration deadline: httpx's read timeout measures the gap
+        # between bytes, so proxy services that drip-feed the response can hang
+        # a request forever (especially common for large vision requests). Run
+        # the request in a daemon thread and abandon it with a clear error once
+        # the total deadline is exceeded.
         box: dict = {}
 
         def _do():
@@ -381,7 +383,7 @@ def _mock_dispatch(user_prompt: str, images: Optional[list[str]]) -> dict:
     return _mock_parse(user_prompt)
 
 
-# 固定的离线演示场景：girl / dog / ball / tree（bbox 为 0-1000 归一化坐标）
+# Fixed offline demo scene: girl / dog / ball / tree (bbox in 0-1000 normalized coordinates)
 _MOCK_SCENE = {
     "girl": {"label": "girl", "attributes": ["young"], "bbox_1000": [340, 240, 560, 860]},
     "dog": {"label": "dog", "attributes": ["brown"], "bbox_1000": [590, 560, 800, 880]},
@@ -398,17 +400,17 @@ def _mock_image_triplets() -> dict:
         ],
         "relations": [
             {"subject": "girl", "predicate": "holding", "object": "ball"},
-            {"subject": "girl", "predicate": "is holding", "object": "ball"},  # 冗余，供 dedup 演示
+            {"subject": "girl", "predicate": "is holding", "object": "ball"},  # redundant, for the dedup demo
             {"subject": "dog", "predicate": "next to", "object": "girl"},
-            {"subject": "girl", "predicate": "beside", "object": "dog"},       # 逆向冗余
+            {"subject": "girl", "predicate": "beside", "object": "dog"},       # reversed redundancy
             {"subject": "tree", "predicate": "behind", "object": "girl"},
         ],
     }
 
 
-# 逐帧演示脚本（帧索引基于 8 帧采样；超界钳到 7）：girl/dog/ball/tree，
-# 关系随时间变化：holding(f2,f4) 与 carrying(f3) 供仲裁统一演示，
-# beside(f2) 供帧内同义归一化演示，throwing→chasing 为真实的关系变化。
+# Per-frame demo script (frame indices assume 8-frame sampling; out-of-range clamps to 7): girl/dog/ball/tree,
+# relations change over time: holding(f2,f4) vs carrying(f3) demo arbitration unification,
+# beside(f2) demos within-frame synonym normalization, throwing→chasing is a real relation change.
 _MOCK_FRAME_SCRIPT = {
     0: (["girl", "tree"], [("tree", "behind", "girl")]),
     1: (["girl", "tree", "dog"],
@@ -428,7 +430,7 @@ _MOCK_FRAME_SCRIPT = {
 
 
 def _mock_frame_sg(user_prompt: str) -> dict:
-    """逐帧解析协议：从 'Frame index: N' 取帧号，按脚本返回该帧的实体+关系。"""
+    """Per-frame parsing protocol: read the frame number from 'Frame index: N' and return that frame's entities+relations per the script."""
     match = re.search(r"^Frame index:\s*(\d+)$", user_prompt, re.MULTILINE)
     idx = min(int(match.group(1)), max(_MOCK_FRAME_SCRIPT)) if match else 0
     names, rels = _MOCK_FRAME_SCRIPT[idx]
@@ -444,8 +446,8 @@ def _mock_frame_sg(user_prompt: str) -> dict:
     }
 
 
-# 3D 实例命名 mock：按 prompt 里的 Dominant color 提示确定性返回
-# （对应测试合成场景：灰=地板、白=墙、棕=桌、红=箱）
+# 3D instance naming mock: deterministic answers keyed by the Dominant color hint in the prompt
+# (matches the synthetic test scene: gray=floor, white=wall, brown=table, red=box)
 _MOCK_PC_LABELS = {
     "gray": ("floor", "gray concrete floor"),
     "white": ("wall", "white plaster wall"),
@@ -461,12 +463,12 @@ def _mock_pc_label(user_prompt: str) -> dict:
     return {"label": label, "raw_label": raw, "attributes": [color] if color else []}
 
 
-# 仲裁裁定表：这两个谓词描述同一持续关系 → 统一为 value
+# Arbitration ruling table: these two predicates describe the same continuous relation → unify to the value
 _MOCK_SAME_RELATION = {frozenset({"holding", "carrying"}): "holding"}
 
 
 def _mock_arbitrate(user_prompt: str) -> dict:
-    """时序仲裁协议：解析 Earlier/Later predicate，按裁定表回答是否真变化。"""
+    """Temporal arbitration protocol: parse the Earlier/Later predicates and answer per the ruling table whether the relation actually changed."""
     earlier = re.search(r'Earlier predicate:\s*"([^"]+)"', user_prompt)
     later = re.search(r'Later predicate:\s*"([^"]+)"', user_prompt)
     if earlier and later:
@@ -482,7 +484,7 @@ def _mock_locate_batch() -> dict:
 
 
 def _mock_locate_one(user_prompt: str) -> dict:
-    """逐实体定位协议：从 prompt 的 'Entity: xxx' 行取名，返回该实体的框与代表点。"""
+    """Per-entity localization protocol: take the name from the prompt's 'Entity: xxx' line and return that entity's box and representative point."""
     match = re.search(r"^Entity:\s*(.+)$", user_prompt, re.MULTILINE)
     name = match.group(1).strip().lower() if match else ""
     scene = _MOCK_SCENE.get(name)
@@ -507,7 +509,7 @@ _MOCK_FINE_PREDICATES = {
 
 
 def _mock_refine_pair(user_prompt: str) -> dict:
-    """逐 pair 精化协议：解析 'Pair:' 后的 JSON，返回确定性精化结果。"""
+    """Per-pair refinement protocol: parse the JSON after 'Pair:' and return deterministic refinements."""
     try:
         pair = json.loads(user_prompt.rsplit("Pair:", 1)[-1].strip())
     except Exception:

@@ -1,16 +1,16 @@
-"""从 GQA val 采样生成评测测试数据：gt.json + 受控扰动的 pred.json。
+"""Sample GQA val to generate evaluation test data: gt.json + a controlled-perturbation pred.json.
 
-用法（在项目根目录）:
+Usage (from the project root):
     python scripts/prepare_gqa_sample.py [--n 30] [--seed 42]
-输出:
-    examples/eval/gqa_gt.json / examples/eval/gqa_pred.json（统一 schema 数组，按下标对齐）
+Output:
+    examples/eval/gqa_gt.json / examples/eval/gqa_pred.json (unified-schema arrays, aligned by index)
 
-扰动模型（模拟一个不完美的解析器，比率可调）:
-    - 12% 节点漏检（连带其关系）
-    - 8%  节点 label 错标（换成词表中随机其他 label）
-    - bbox 每维 ±15% 抖动
-    - 25% 关系漏检；剩余关系 20% 谓词错标；命中关系 confidence ~ U(0.55, 0.99)
-    - 额外 15% 幽灵关系（随机节点对 + 随机谓词，低 confidence）
+Perturbation model (simulates an imperfect parser, rates tunable):
+    - 12% node misses (dropping their relations along with them)
+    - 8%  node label errors (replaced with a random other label from the vocabulary)
+    - bbox jitter of +/-15% per dimension
+    - 25% relation misses; of the remaining relations 20% predicate errors; hit relations get confidence ~ U(0.55, 0.99)
+    - an extra 15% ghost relations (random node pair + random predicate, low confidence)
 """
 from __future__ import annotations
 
@@ -28,11 +28,11 @@ from omnisg.eval.converters import gqa_to_graphs  # noqa: E402
 
 def perturb(graph, rng: random.Random, label_vocab: list[str], predicate_vocab: list[str]):
     g = copy.deepcopy(graph)
-    # 节点漏检 / 错标 / bbox 抖动
+    # Node misses / label errors / bbox jitter
     kept_nodes = []
     for node in g.nodes:
         if len(g.nodes) > 1 and rng.random() < 0.12:
-            continue  # 漏检
+            continue  # miss
         if rng.random() < 0.08:
             node.label = rng.choice(label_vocab)
         if node.grounding and node.grounding.bbox:
@@ -43,18 +43,18 @@ def perturb(graph, rng: random.Random, label_vocab: list[str], predicate_vocab: 
         kept_nodes.append(node)
     g.nodes = kept_nodes
     ids = {n.id for n in g.nodes}
-    # 关系漏检 / 谓词错标 / confidence
+    # Relation misses / predicate errors / confidence
     kept_edges = []
     for edge in g.edges:
         if edge.subject not in ids or edge.object not in ids:
             continue
         if rng.random() < 0.25:
-            continue  # 漏检
+            continue  # miss
         if rng.random() < 0.20:
             edge.predicate = rng.choice(predicate_vocab)
         edge.confidence = round(rng.uniform(0.55, 0.99), 2)
         kept_edges.append(edge)
-    # 幽灵关系
+    # Ghost relations
     n_spurious = int(0.15 * len(kept_edges))
     node_ids = sorted(ids)
     for _ in range(n_spurious):

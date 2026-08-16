@@ -1,8 +1,10 @@
-"""M5-a tests：点云 pipeline（mock VLM，合成室内场景）。
+"""M5-a tests: point cloud pipeline (mock VLM, synthetic indoor scene).
 
-合成场景（颜色即 mock 命名协议的键）：灰色地板 4×4m、白墙（y=-2 面）、
-棕色桌体（0.08–0.72m，立在地板上）、红色箱子（桌面上方 6cm 接触间隙）。
-几何分割后端下预期 4 个实例；关系由 3DSSG 定义的几何规则得出。
+Synthetic scene (colors are the keys of the mock naming protocol): gray floor 4x4m,
+white wall (y=-2 face), brown table body (0.08-0.72m, standing on the floor),
+red box (6cm contact gap above the tabletop).
+Under the geometric segmentation backend, 4 instances are expected; relations come
+from the geometric rules defined by 3DSSG.
 """
 import numpy as np
 import pytest
@@ -21,9 +23,9 @@ def _plane(x0, x1, y0, y1, z, step=0.03):
 
 
 def _box_surface(cx, cy, z0, z1, w, d, step=0.03):
-    """长方体六面采样（无底面）。"""
+    """Sample the faces of a cuboid (no bottom face)."""
     x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - d / 2, cy + d / 2
-    faces = [_plane(x0, x1, y0, y1, z1, step)]  # 顶面
+    faces = [_plane(x0, x1, y0, y1, z1, step)]  # top face
     zs = np.arange(z0, z1, step)
     for y in (y0, y1):
         xs = np.arange(x0, x1, step)
@@ -54,12 +56,12 @@ def demo_scene(tmp_path):
         parts.append(pts)
         cols.append(np.tile(np.array(rgb, dtype=np.uint8), (len(pts), 1)))
 
-    add(_plane(-2, 2, -2, 2, 0.0), (128, 128, 128))            # 地板（灰）
-    wall = _plane(-2, 2, 0.10, 2.5, 0.0)                        # 白墙 y=-2
+    add(_plane(-2, 2, -2, 2, 0.0), (128, 128, 128))            # floor (gray)
+    wall = _plane(-2, 2, 0.10, 2.5, 0.0)                        # white wall y=-2
     add(np.stack([wall[:, 0], np.full(len(wall), -2.0), wall[:, 1]], axis=1),
         (235, 235, 235))
-    add(_box_surface(0.8, 0.5, 0.08, 0.72, 1.0, 0.6), (130, 92, 60))   # 桌（棕）
-    add(_box_surface(0.8, 0.5, 0.78, 1.08, 0.3, 0.3), (200, 60, 60))   # 箱（红）
+    add(_box_surface(0.8, 0.5, 0.08, 0.72, 1.0, 0.6), (130, 92, 60))   # table (brown)
+    add(_box_surface(0.8, 0.5, 0.78, 1.08, 0.3, 0.3), (200, 60, 60))   # box (red)
     path = tmp_path / "scene.ply"
     _write_ply(path, np.concatenate(parts).astype(np.float32),
                np.concatenate(cols))
@@ -76,21 +78,21 @@ def test_parse_pointcloud_mock_end_to_end(demo_scene):
     assert graph.meta.pipeline == PC_PIPELINE
     assert sorted(n.label for n in graph.nodes) == ["box", "floor", "table", "wall"]
     by_label = {n.label: n for n in graph.nodes}
-    # 双粒度命名：label=3DSSG 词表，raw=自然语言（mock 表）
+    # Dual-granularity naming: label=3DSSG vocabulary, raw=natural language (mock table)
     assert by_label["table"].raw_label == "wooden table"
 
-    # 关系：几何规则按 3DSSG 定义
+    # Relations: geometric rules per 3DSSG definitions
     triples = {(graph.node(e.subject).label, e.predicate, graph.node(e.object).label)
                for e in graph.edges}
     assert ("table", "standing on", "floor") in triples
     assert ("box", "supported by", "table") in triples
-    # raw_predicate 自然语言变体
+    # raw_predicate natural-language variant
     box_edge = next(e for e in graph.edges
                     if graph.node(e.subject).label == "box"
                     and e.predicate == "supported by")
     assert box_edge.raw_predicate == "on"
 
-    # grounding：竖直朝上 OBB + 点索引 sidecar
+    # grounding: upright OBB + point-index sidecar
     for node in graph.nodes:
         g = node.grounding
         assert g is not None and g.type == "pc_segment"
@@ -99,12 +101,12 @@ def test_parse_pointcloud_mock_end_to_end(demo_scene):
     box3d = by_label["box"].grounding.bbox3d
     assert max(box3d.size[0], box3d.size[1]) == pytest.approx(0.3, abs=0.1)
 
-    # viewer artifacts 落盘
+    # viewer artifacts written to disk
     from pathlib import Path
     pc_dir = Path(demo_scene).parent / "scene_omnisg"
     for name in ("points.bin", "colors.bin", "instances.bin", "instances.npz"):
         assert (pc_dir / name).exists()
-    # instances.bin 与点数对齐（uint16）
+    # instances.bin aligned with point count (uint16)
     n_pts = (pc_dir / "points.bin").stat().st_size // 12
     assert (pc_dir / "instances.bin").stat().st_size == n_pts * 2
 
@@ -135,7 +137,7 @@ def test_render_view_index_map_roundtrip():
                                  target=np.array([0.1, 0.1, 0.0]),
                                  width=200, height=200)
     seen = set(index_map[index_map >= 0].tolist())
-    assert seen == {0, 1, 2}  # 三个点都可见且映射到自身下标
+    assert seen == {0, 1, 2}  # all three points visible and mapped to their own indices
     mask = np.zeros((200, 200), dtype=bool)
     mask[index_map == 1] = True
     assert backproject_mask(mask, index_map).tolist() == [1]

@@ -90,17 +90,17 @@ def api_models() -> list[dict]:
     return list_models()
 
 
-# ---- 评测（OmniSG-Design.md §8）：Web 与 CLI 共用 omnisg.eval 同一实现 ----
+# ---- Evaluation (OmniSG-Design.md §8): Web and CLI share the same omnisg.eval implementation ----
 
 class EvalRequest(BaseModel):
-    pred: object  # SceneGraph JSON 或数组
+    pred: object  # SceneGraph JSON or an array
     gt: object
     protocols: Optional[list[str]] = None       # phrase/sgdet/sgcls/predcls
     triplet_metrics: Optional[list[str]] = None  # recall/ng_recall/mean_recall/topk_accuracy
     other_metrics: Optional[list[str]] = None    # predicate/nodes/grounding
     match: str = "synset"
     iou_threshold: float = 0.5
-    ks: Optional[list[int]] = None  # Recall@K 的 K 值，默认 [20, 50, 100]
+    ks: Optional[list[int]] = None  # K values for Recall@K, default [20, 50, 100]
     vocab: Optional[dict] = None  # {"labels": [...], "predicates": [...]}
 
 
@@ -129,14 +129,14 @@ def api_eval_demo(kind: str) -> FileResponse:
     return FileResponse(path)
 
 
-# ---- 示例图像（examples/images/，供前端 case example chips） ----
+# ---- Example media (examples/images/, backing the frontend case example chips) ----
 
 _EXAMPLE_DIRS = {"image": Path("examples/images"), "video": Path("examples/videos"),
                  "pointcloud": Path("examples/3D")}
 _EXAMPLE_EXTS = {"image": {".jpg", ".jpeg", ".png", ".webp", ".bmp"},
                  "video": {".mp4", ".mov", ".avi", ".mkv"},
                  "pointcloud": {".ply", ".pcd"}}
-# 3RScan 场景目录里作为示例入口的点云文件
+# the point-cloud file inside a 3RScan scene directory that serves as the example entry point
 _SCAN_PLY = "labels.instances.annotated.v2.ply"
 
 
@@ -146,7 +146,7 @@ def api_examples(kind: str = "image") -> list[dict]:
     if directory is None or not directory.is_dir():
         return []
     if kind == "pointcloud":
-        # 3RScan 布局：每个场景一个目录，入口为标注点云；短名 = 目录前 8 位
+        # 3RScan layout: one directory per scene, entry is the annotated point cloud; short name = first 8 chars of the directory
         out = []
         for p in sorted(directory.iterdir()):
             if p.is_dir() and (p / _SCAN_PLY).exists():
@@ -164,21 +164,21 @@ def api_example_file(kind: str, name: str) -> FileResponse:
     if directory is None:
         raise HTTPException(404, "unknown example kind")
     if kind == "pointcloud" and name.endswith(".ply"):
-        # {scan_dir}.ply → 该场景目录下的标注点云（短名前缀匹配）
+        # {scan_dir}.ply → the annotated point cloud in that scene directory (short-name prefix match)
         stem = name[:-4]
         for p in sorted(directory.iterdir()):
             if p.is_dir() and p.name.startswith(stem) and (p / _SCAN_PLY).exists():
                 return FileResponse(p / _SCAN_PLY, filename=name)
         raise HTTPException(404, "unknown example")
     path = (directory / name).resolve()
-    # 路径安全：必须仍位于对应 examples 目录内且真实存在
+    # path safety: must still reside inside the matching examples directory and actually exist
     if (directory.resolve() not in path.parents or not path.is_file()
             or path.suffix.lower() not in _EXAMPLE_EXTS[kind]):
         raise HTTPException(404, "unknown example")
     return FileResponse(path)
 
 
-# ---- API 配置（本地 demo 用；公网部署时应关闭此组端点） ----
+# ---- API configuration (for local demos; disable this endpoint group in public deployments) ----
 
 class SaveModelConfig(BaseModel):
     name: str
@@ -214,7 +214,7 @@ class AddModelConfig(BaseModel):
 
 @app.post("/api/settings/add")
 def api_settings_add(req: AddModelConfig) -> dict:
-    """网页「Add model」：注册一个 OpenAI-compatible 自定义模型。"""
+    """Web "Add model": register an OpenAI-compatible custom model."""
     from ..llm import save_custom_model
 
     builtin = {m["name"] for m in (load_registry() or {}).get("models", [])
@@ -263,7 +263,7 @@ _GROUND_OPS = {
     "sam2_box_ground": {"label": "SAM 2.1 fine mask", "requires": ["checkpoints/sam2"]},
     "sam3_cascade": {"label": "SAM 3 concept segmentation", "requires": ["checkpoints/sam3"]},
 }
-# 视频 grounding：sam2/sam3 都靠 SAM2 视频传播出稠密 track，区别在种子来源
+# Video grounding: both sam2/sam3 rely on SAM2 video propagation for dense tracks; the difference is the seed source
 _VIDEO_GROUND_OPS = {
     "vlm": {"label": "VLM boxes (sparse, no local model)", "requires": []},
     "sam2": {"label": "SAM 2 point+box seeds + dense tracking",
@@ -289,7 +289,7 @@ def _ground_options(ops: dict, default: str) -> list[dict]:
 
 @app.get("/api/operators")
 def api_operators() -> dict:
-    """各模态可选 grounding 算子及就绪状态（供前端选择器）。"""
+    """Selectable grounding operators per modality plus readiness state (for the frontend selector)."""
     from omnisg import _resolve_config
 
     cfg = _resolve_config(None)
@@ -306,8 +306,9 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
                           ground: Optional[str] = Form(None),
                           seg: Optional[str] = Form(None),
                           example: Optional[str] = Form(None)) -> dict:
-    # 3D 示例走"原路径引用"而非拷贝：3RScan 场景的纹理 obj / semseg 等
-    # 兄弟文件必须与 ply 同目录才能启用真色渲染与 GT 标签
+    # 3D examples are referenced by original path rather than copied: sibling files
+    # of the 3RScan scene (textured obj / semseg, etc.) must sit next to the ply
+    # to enable true-color rendering and GT labels
     example_src: Optional[Path] = None
     if example:
         directory = _EXAMPLE_DIRS["pointcloud"]
@@ -340,7 +341,7 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
         else:
             if ground not in _GROUND_OPS:
                 raise HTTPException(422, f"unknown grounding operator {ground!r}")
-            config = _resolve_config(None)  # 以全局配置为基底，仅覆盖本 job 的 ground 步骤
+            config = _resolve_config(None)  # start from the global config; override only this job's ground step
             config.setdefault("operators", {}).setdefault("image", {})["ground"] = ground
     if seg:
         if seg not in ("auto", "gt", "sam3", "geometric"):
@@ -351,7 +352,7 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
         config.setdefault("pointcloud", {})["seg"] = seg
     job_id = uuid.uuid4().hex[:12]
     if example_src is not None:
-        source = str(example_src)  # 引用原路径，不拷贝
+        source = str(example_src)  # reference the original path, no copy
     else:
         out_dir = _RESULTS_DIR / job_id
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -401,7 +402,7 @@ _PC_FILES = {"points.bin", "colors.bin", "instances.bin", "faces.bin"}
 
 @app.get("/api/jobs/{job_id}/pc/{name}")
 def api_job_pc_file(job_id: str, name: str) -> FileResponse:
-    """3D viewer 的二进制 artifacts（pc_build_graph 落盘）。"""
+    """Binary artifacts for the 3D viewer (written to disk by pc_build_graph)."""
     if name not in _PC_FILES:
         raise HTTPException(404, "unknown pc artifact")
     job = _get_job(job_id)

@@ -1,4 +1,4 @@
-"""评测指标实现（OmniSG-Design.md §8.1）。Web 与 CLI 共用同一实现。"""
+"""Evaluation metric implementations (OmniSG-Design.md §8.1). Web and CLI share this implementation."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -9,20 +9,20 @@ from .matcher import LabelMatcher
 
 DEFAULT_KS = [20, 50, 100]
 
-# 需要 grounding 对应约束的协议（对照经典 SGG 协议，见 eval 页指标说明）
+# Protocols that require grounding correspondence constraints (mirrors classic SGG protocols; see the eval page's metric notes)
 IOU_MODES = {"sgdet", "sgcls", "predcls"}
 
 
 # ---------------------------------------------------------------- helpers
 
 def _triplets(graph: SceneGraph) -> list[dict]:
-    """graph → 边条目（带节点 id 与 label），按 confidence 降序。"""
+    """graph → edge entries (with node ids and labels), sorted by confidence descending."""
     label = {n.id: n.label for n in graph.nodes}
     trips = [
         {"sid": e.subject, "oid": e.object,
          "subject": label.get(e.subject, ""), "predicate": e.predicate,
          "object": label.get(e.object, ""), "confidence": e.confidence,
-         "time_range": e.time_range}  # 视频：关系成立的时间区间
+         "time_range": e.time_range}  # video: time interval during which the relation holds
         for e in graph.edges
     ]
     trips.sort(key=lambda t: -t["confidence"])
@@ -31,11 +31,12 @@ def _triplets(graph: SceneGraph) -> list[dict]:
 
 def _assign_one_to_one(n_pred: int, n_gt: int,
                        weights: dict[tuple[int, int], float]) -> list[tuple[int, int]]:
-    """一对一指派：匈牙利算法求全局最优（scipy），不可用时退回贪心。
+    """One-to-one assignment: Hungarian algorithm for the global optimum (scipy), falling back to greedy when unavailable.
 
-    weights 只含允许配对的 (i, j)；权重设计为 1 + iou，先最大化配对数、
-    再最大化总 IoU（贪心会被"一个预测同时压住两个 GT"的构型错配：
-    高 IoU 先占坑，另一个预测被挤成无配对）。
+    weights contains only permitted (i, j) pairs; the weight is designed as
+    1 + iou, so pairing count is maximized first, total IoU second (greedy gets
+    misassigned by the "one prediction covers two GTs" configuration: the high-IoU
+    pair grabs the slot first and the other prediction is squeezed out unmatched).
     """
     if not weights:
         return []
@@ -48,7 +49,7 @@ def _assign_one_to_one(n_pred: int, n_gt: int,
             cost[i, j] = -w
         rows, cols = linear_sum_assignment(cost)
         return [(int(i), int(j)) for i, j in zip(rows, cols) if (int(i), int(j)) in weights]
-    except ImportError:  # scipy 未装：贪心兜底（结果可能次优）
+    except ImportError:  # scipy not installed: greedy fallback (result may be suboptimal)
         order = sorted(weights.items(), key=lambda kv: -kv[1])
         used_p: set = set()
         used_g: set = set()
@@ -64,10 +65,11 @@ def _assign_one_to_one(n_pred: int, n_gt: int,
 
 def correspond_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
                      mode: str, iou_threshold: float = 0.5) -> dict[str, str]:
-    """按 grounding IoU 建立 pred→gt 节点一对一对应（匈牙利最优指派）。
+    """Build one-to-one pred→gt node correspondence by grounding IoU (Hungarian optimal assignment).
 
-    sgdet 额外要求 label 匹配（检测协议里框和类别都得对才算同一实体）；
-    sgcls/predcls 仅按 IoU（框视为给定，类别是否正确由各指标自行判定）。
+    sgdet additionally requires a label match (in the detection protocol both box
+    and class must be right to count as the same entity); sgcls/predcls use IoU
+    only (boxes are treated as given; class correctness is judged by each metric itself).
     """
     weights: dict[tuple[int, int], float] = {}
     for i, p in enumerate(pred.nodes):
@@ -78,15 +80,16 @@ def correspond_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
             if mode == "sgdet" and not (matcher.match(p.label, g.label)
                                         or matcher.match(p.raw_label, g.label)):
                 continue
-            weights[(i, j)] = 1.0 + iou  # 配对数优先，IoU 次之
+            weights[(i, j)] = 1.0 + iou  # pairing count first, IoU second
     assign = _assign_one_to_one(len(pred.nodes), len(gt.nodes), weights)
     return {pred.nodes[i].id: gt.nodes[j].id for i, j in assign}
 
 
 def _time_compatible(p: dict, g: dict) -> bool:
-    """视频：pred/gt 均带 time_range 时要求时间区间相交（否则不同时段的
-    同名关系会串——"chasing[0-1]" 不应命中 GT "chasing[6-9]"）。任一方
-    无时间信息则不作时间约束（图像/文本不受影响）。"""
+    """Video: when both pred and gt carry time_range, require the intervals to
+    intersect (otherwise same-named relations from different periods get crossed —
+    "chasing[0-1]" should not hit GT "chasing[6-9]"). If either side lacks time
+    info, no temporal constraint is applied (image/text unaffected)."""
     a, b = p.get("time_range"), g.get("time_range")
     if not a or not b:
         return True
@@ -95,21 +98,21 @@ def _time_compatible(p: dict, g: dict) -> bool:
 
 def _triplet_hit(p: dict, g: dict, matcher: LabelMatcher, mode: str,
                  corr: Optional[dict]) -> bool:
-    """一条预测三元组是否命中一条 GT 三元组（按协议）。"""
+    """Whether one predicted triplet hits one GT triplet (per protocol)."""
     if not _time_compatible(p, g):
         return False
-    if mode == "phrase":  # label 级：三项标签匹配即可，无定位约束
+    if mode == "phrase":  # label level: matching all three labels suffices, no localization constraint
         return (matcher.match(p["subject"], g["subject"])
                 and matcher.match(p["predicate"], g["predicate"])
                 and matcher.match(p["object"], g["object"]))
-    # 定位约束协议：两端节点必须与 GT 节点对应
+    # localization-constrained protocols: both endpoint nodes must correspond to GT nodes
     if corr is None or corr.get(p["sid"]) != g["sid"] or corr.get(p["oid"]) != g["oid"]:
         return False
     if not matcher.match(p["predicate"], g["predicate"]):
         return False
-    if mode == "predcls":  # 类别视为给定，只判谓词
+    if mode == "predcls":  # classes are treated as given; judge the predicate only
         return True
-    # sgcls / sgdet：两端类别也必须正确
+    # sgcls / sgdet: both endpoint classes must also be correct
     return (matcher.match(p["subject"], g["subject"])
             and matcher.match(p["object"], g["object"]))
 
@@ -142,7 +145,7 @@ def _mask_iou(rle_a: Optional[str], rle_b: Optional[str]) -> Optional[float]:
 
 
 def _span_iou(spans_a: list, spans_b: list) -> float:
-    """两组字符区间的并集 IoU。"""
+    """Union IoU of two sets of character spans."""
     def to_set(spans):
         s = set()
         for sp in spans:
@@ -157,7 +160,7 @@ def _span_iou(spans_a: list, spans_b: list) -> float:
 
 
 def _time_iou(a: Optional[list], b: Optional[list]) -> Optional[float]:
-    """两个 [t0, t1] 时间区间的 IoU。"""
+    """IoU of two [t0, t1] time intervals."""
     if not a or not b or len(a) != 2 or len(b) != 2:
         return None
     inter = max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
@@ -166,7 +169,7 @@ def _time_iou(a: Optional[list], b: Optional[list]) -> Optional[float]:
 
 
 def _track_range(g) -> Optional[list]:
-    """track 的时间范围（优先 time_range，否则从帧区域推导）。"""
+    """The track's time range (prefer time_range, otherwise derive it from frame regions)."""
     if g.time_range:
         return g.time_range
     times = [r.time for r in g.track if r.time is not None]
@@ -174,18 +177,19 @@ def _track_range(g) -> Optional[list]:
 
 
 def _track_iou(gp, gg) -> Optional[float]:
-    """视频 st-IoU = 时间区间 IoU × 帧配对空间 IoU 均值。
+    """Video st-IoU = time-interval IoU × mean spatial IoU over paired frames.
 
-    空间部分：以较稀疏一侧的 track 为基准，逐区域找对侧最近帧
-    （time 相差 ≤0.5s，无 time 字段则帧号相差 ≤5），mask IoU 优先、
-    bbox IoU 兜底；配不上对侧的区域计 0。pred 是关键帧稀疏 track、
-    gt 是逐帧稠密标注时也能公平对齐。
+    Spatial part: take the sparser track as the reference; for each region find
+    the other side's nearest frame (time difference ≤0.5s, or frame-number
+    difference ≤5 when there is no time field), preferring mask IoU with bbox IoU
+    as fallback; regions with no counterpart count 0. This aligns fairly even when
+    pred is a sparse keyframe track and gt is dense per-frame annotation.
     """
     ta = [r for r in gp.track if r.bbox or r.mask_rle]
     tb = [r for r in gg.track if r.bbox or r.mask_rle]
     t_iou = _time_iou(_track_range(gp), _track_range(gg))
     if not ta or not tb:
-        return t_iou  # 无帧区域：退化为纯时间 IoU
+        return t_iou  # no frame regions: degenerate to pure temporal IoU
     if len(ta) > len(tb):
         ta, tb = tb, ta
     use_time = all(r.time is not None for r in ta + tb)
@@ -199,7 +203,7 @@ def _track_iou(gp, gg) -> Optional[float]:
     for r in ta:
         nearest = min(tb_sorted, key=lambda x: abs(key(x) - key(r)))
         if abs(key(nearest) - key(r)) > tol:
-            continue  # 无对侧帧，计 0
+            continue  # no counterpart frame; counts 0
         iou = _mask_iou(r.mask_rle, nearest.mask_rle)
         if iou is None:
             iou = _box_iou(r.bbox, nearest.bbox) or 0.0
@@ -209,7 +213,7 @@ def _track_iou(gp, gg) -> Optional[float]:
 
 
 def _clip_polygon(subject: list, clip: list) -> list:
-    """Sutherland–Hodgman：凸多边形裁剪（顶点逆时针）。"""
+    """Sutherland–Hodgman: convex polygon clipping (vertices counter-clockwise)."""
     def inside(p, a, b):
         return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0
 
@@ -251,7 +255,7 @@ def _poly_area(poly: list) -> float:
 
 
 def _obb_corners_2d(center, size, yaw: float) -> list:
-    """竖直 OBB 的 xy 平面四角（逆时针）。"""
+    """The four xy-plane corners of an upright OBB (counter-clockwise)."""
     import math
 
     hx, hy = size[0] / 2, size[1] / 2
@@ -264,7 +268,7 @@ def _obb_corners_2d(center, size, yaw: float) -> list:
 
 
 def _obb3d_iou(a, b) -> Optional[float]:
-    """竖直朝上（yaw-only）OBB 的 3D IoU：z 轴区间重叠 × 旋转矩形交面积。"""
+    """3D IoU of upright (yaw-only) OBBs: z-axis interval overlap × rotated-rectangle intersection area."""
     if a is None or b is None:
         return None
     za = (a.center[2] - a.size[2] / 2, a.center[2] + a.size[2] / 2)
@@ -301,10 +305,11 @@ def _node_grounding_iou(pred_node, gt_node) -> Optional[float]:
 
 
 def match_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher) -> list[tuple]:
-    """label 匹配 + grounding IoU 的一对一节点配对（匈牙利最优指派）。
+    """One-to-one node pairing by label match + grounding IoU (Hungarian optimal assignment).
 
-    返回 [(pred_node, gt_node, iou|None)]；无 grounding 的 label 配对同样
-    计入（IoU 记 None），权重设计保证配对数优先、总 IoU 次之。
+    Returns [(pred_node, gt_node, iou|None)]; label pairings without grounding
+    count as well (IoU recorded as None). The weight design guarantees pairing
+    count first, total IoU second.
     """
     weights: dict[tuple[int, int], float] = {}
     ious: dict[tuple[int, int], Optional[float]] = {}
@@ -325,7 +330,7 @@ def match_nodes(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher) -> list
 
 def _pair_ok(p: dict, g: dict, matcher: LabelMatcher, mode: str,
              corr: Optional[dict]) -> bool:
-    """预测三元组的 subject/object 对是否对应 GT 三元组的对（按协议）。"""
+    """Whether the predicted triplet's subject/object pair corresponds to the GT triplet's pair (per protocol)."""
     if mode == "phrase":
         return (matcher.match(p["subject"], g["subject"])
                 and matcher.match(p["object"], g["object"]))
@@ -336,23 +341,27 @@ def _pair_ok(p: dict, g: dict, matcher: LabelMatcher, mode: str,
 def triplet_scores(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
                    mode: str, corr: Optional[dict],
                    ks: list[int] = DEFAULT_KS) -> dict:
-    """单样本、单协议的四项三元组指标计数（比例在 evaluate 里聚合后计算）。
+    """Per-sample, per-protocol counts for the four triplet metrics (ratios are computed after aggregation in evaluate).
 
-    - recall（R@K，graph constraint）：每个 (subject, object) 对只保留
-      confidence 最高的一条谓词预测，排序取前 K，与 GT 一对一贪心匹配；
-    - ng_recall（No Graph Constraint R@K）：不做 pair top-1 过滤，全部谓词
-      候选进入前 K，GT 命中判定为成员关系（不消耗配额）；
-    - topk_accuracy（A@K）：视 pair 为给定——先筛出"pair 与某 GT 对对应"的
-      预测，在这个子集内取前 K，判 GT 谓词是否被命中（对照 SGB 的 A@K）；
-    - per_predicate：graph-constraint 命中按 GT 谓词分组（供 mR@K 宏平均）。
+    - recall (R@K, graph constraint): for each (subject, object) pair keep only
+      the highest-confidence predicate prediction, rank and take the top K, then
+      match one-to-one greedily against GT;
+    - ng_recall (No Graph Constraint R@K): no per-pair top-1 filtering — all
+      predicate candidates enter the top K, and a GT hit is a membership test
+      (does not consume a slot);
+    - topk_accuracy (A@K): treat the pair as given — first filter to predictions
+      whose pair corresponds to some GT pair, take the top K within that subset,
+      and judge whether the GT predicate is hit (mirrors SGB's A@K);
+    - per_predicate: graph-constraint hits grouped by GT predicate (for mR@K macro-averaging).
     """
     ranked = _triplets(pred)
     gt_trips = _triplets(gt)
 
-    # graph constraint：每个有序 pair 仅保留最高分谓词。
-    # 视频扩展：同 pair 的多条谓词若时间区间互不相交（holding[2,5] 与
-    # throwing[5,6] 是不同时段的不同状态），不构成冲突、均可保留；
-    # 无时间信息的边维持经典 top-1 语义。
+    # graph constraint: keep only the highest-scoring predicate per ordered pair.
+    # Video extension: multiple predicates on the same pair whose time intervals
+    # are disjoint (holding[2,5] and throwing[5,6] are different states in
+    # different periods) do not conflict and may all be kept;
+    # edges without time info retain the classic top-1 semantics.
     accepted_ranges: dict = {}
     constrained = []
     for t in ranked:
@@ -362,7 +371,7 @@ def triplet_scores(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
         if not conflict:
             prev.append(t.get("time_range"))
             constrained.append(t)
-    # A@K 的候选：pair 与任一 GT 对对应的预测（pair 视为给定，重新排序）
+    # A@K candidates: predictions whose pair corresponds to any GT pair (pairs treated as given, re-ranked)
     given_pair = [p for p in ranked
                   if any(_pair_ok(p, g, matcher, mode, corr) for g in gt_trips)]
 
@@ -371,7 +380,7 @@ def triplet_scores(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
            "recall": {}, "ng_recall": {}, "topk_accuracy": {},
            "per_predicate": {}}
     for klabel, k in k_labels:
-        # R@K：graph constraint + 一对一
+        # R@K: graph constraint + one-to-one
         topc = constrained[:k] if k else []
         used: set = set()
         pp = defaultdict(lambda: [0, 0])
@@ -390,12 +399,12 @@ def triplet_scores(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
             pp[g["predicate"]][1] += 1
         out["recall"][klabel] = hits
         out["per_predicate"][klabel] = {name: tuple(v) for name, v in pp.items()}
-        # ng-R@K：无约束成员判定
+        # ng-R@K: unconstrained membership test
         topn = ranked[:k] if k else []
         out["ng_recall"][klabel] = sum(
             any(_triplet_hit(p, g, matcher, mode, corr) for p in topn)
             for g in gt_trips)
-        # A@K：给定 pair 的子集内前 K
+        # A@K: top K within the given-pair subset
         topa = given_pair[:k] if k else []
         out["topk_accuracy"][klabel] = sum(
             any(_pair_ok(p, g, matcher, mode, corr)
@@ -406,8 +415,8 @@ def triplet_scores(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
 
 def predicate_metrics(pred: SceneGraph, gt: SceneGraph, matcher: LabelMatcher,
                       mode: str = "phrase", corr: Optional[dict] = None) -> dict:
-    """给定 subject/object 配对正确的前提下，谓词是否正确 + 混淆计数。
-    phrase 模式按标签配对；定位协议按节点对应（corr）配对，消除同名实例混淆。"""
+    """Given that the subject/object pairing is correct, is the predicate correct + confusion counts.
+    phrase mode pairs by label; localization protocols pair by node correspondence (corr), removing same-name instance confusion."""
     pred_trips = _triplets(pred)
     gt_trips = _triplets(gt)
 

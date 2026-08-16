@@ -9,8 +9,9 @@ const SAMPLES = [
   "Two children fly a blue kite above the beach as their mother watches from under a striped umbrella.",
 ];
 
-/* ---- 节点身份色：8 色分类色板（相邻色对经色觉安全验证，固定顺序分配）。
-   超过 8 个节点时循环色相并交替调整明度；节点旁始终有 label 文字兜底身份。 ---- */
+/* ---- Node identity colors: 8-color categorical palette (adjacent pairs verified
+   color-vision-safe, assigned in fixed order). Beyond 8 nodes, hues cycle with
+   alternating lightness shifts; the label text next to each node is the identity fallback. ---- */
 function catPalette() {
   const css = getComputedStyle(document.documentElement);
   return Array.from({ length: 8 }, (_, i) => css.getPropertyValue(`--cat${i + 1}`).trim());
@@ -27,7 +28,7 @@ function nodeColors(n) {
     const rgb = hexToRgb(base[i % base.length]);
     const round = Math.floor(i / base.length);
     if (round === 0) return rgbToCss(rgb);
-    // 第二轮提亮、第三轮压暗，与首轮同色相区分
+    // Second round lightened, third round darkened, to distinguish from same-hue first round
     const t = round % 2 === 1 ? 0.35 : -0.3;
     return rgbToCss(rgb.map((v) => t > 0 ? lerp(v, 255, t) : lerp(v, 0, -t)));
   });
@@ -39,9 +40,9 @@ let graphData = null;
 let sourceText = "";
 let colorById = {};
 let pollTimer = null;
-let labelMode = "label"; // "label" = 归一化类别名 | "source" = 原文 span 表达
+let labelMode = "label"; // "label" = normalized category name | "source" = source-span expression
 let selectedFile = null;
-let inputMode = "text"; // 输入模态标签：text | image
+let inputMode = "text"; // input modality tab: text | image
 
 const MODE_HINTS = {
   text: "Paste any descriptive text — OmniSG extracts entities, relations, and source spans",
@@ -58,11 +59,11 @@ const MODE_MEDIA = {
 
 function setInputMode(mode) {
   inputMode = mode;
-  if (selectedFile) setSelectedFile(null); // 模态切换时清空已选媒体文件
+  if (selectedFile) setSelectedFile(null); // clear the selected media file on modality switch
   document.querySelectorAll("#mode-tabs button[data-mode]")
     .forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
   $("#panel-text").classList.toggle("hidden", mode !== "text");
-  $("#panel-image").classList.toggle("hidden", mode === "text"); // 图像/视频/3D 共用媒体面板
+  $("#panel-image").classList.toggle("hidden", mode === "text"); // image/video/3D share the media panel
   $("#ground-op").parentElement.classList.toggle("hidden",
     mode !== "image" && mode !== "video");
   if (mode === "image" || mode === "video") populateGroundOps(mode);
@@ -72,7 +73,7 @@ function setInputMode(mode) {
   $("#dz-hint").childNodes[0].textContent = media.drop;
   $("#pick-file").textContent = media.pick;
   $("#mode-hint").textContent = MODE_HINTS[mode] || "";
-  renderSamples(); // 文本 = 文本示例；其余 = 对应示例文件 chips
+  renderSamples(); // text = text samples; other modes = chips for the matching example files
 }
 
 /* ---------------- init ---------------- */
@@ -116,8 +117,9 @@ function renderSamples() {
       : `${inputMode === "pointcloud" ? "🧊" : "🎬"} ${esc(ex.name)}`;
     b.onclick = async () => {
       if (inputMode === "pointcloud") {
-        // 3D 示例走服务端原路径引用（纹理 obj/semseg 等兄弟文件需同目录），
-        // 不下载几十 MB 的 ply 内容
+        // 3D examples are referenced by their server-side path (sibling files like
+        // textured obj/semseg must stay in the same directory); avoids downloading
+        // tens of MB of ply content
         const f = new File([new Blob([])], ex.name, { type: defaultType });
         f._exampleRef = ex.name;
         setSelectedFile(f);
@@ -130,7 +132,7 @@ function renderSamples() {
   });
 }
 
-let groundOps = null; // /api/operators 的按模态 grounding 选项
+let groundOps = null; // per-modality grounding options from /api/operators
 
 function populateGroundOps(mode) {
   const sel = $("#ground-op");
@@ -187,7 +189,7 @@ async function runParse() {
   if (inputMode !== "text") {
     const form = new FormData();
     if (selectedFile._exampleRef && inputMode === "pointcloud") {
-      form.append("example", selectedFile._exampleRef); // 服务端原路径引用
+      form.append("example", selectedFile._exampleRef); // server-side path reference
     } else {
       form.append("file", selectedFile);
     }
@@ -248,9 +250,9 @@ function truncate(t, n = 42) { return t.length > n ? t.slice(0, n - 2) + "…" :
 
 function displayName(node) {
   if (labelMode === "source") {
-    if (node.raw_label) return truncate(node.raw_label); // 图像：VLM 细粒度命名
+    if (node.raw_label) return truncate(node.raw_label); // image: VLM fine-grained name
     if (node.grounding?.type === "text_span" && node.grounding.spans.length) {
-      const sp = node.grounding.spans[0]; // 文本：原文中的首次表达
+      const sp = node.grounding.spans[0]; // text: first expression in the source
       return truncate(sourceText.slice(sp.start, sp.end));
     }
   }
@@ -258,7 +260,7 @@ function displayName(node) {
 }
 
 function displayPredicate(edge) {
-  // raw 模式下边谓词切换为自然语言表达（3D：3DSSG 定义 ⇄ 自然语言）
+  // In raw mode edge predicates switch to natural-language expressions (3D: 3DSSG definition <-> natural language)
   return (labelMode === "source" && edge.raw_predicate) ? edge.raw_predicate
                                                         : edge.predicate;
 }
@@ -285,7 +287,7 @@ function renderResult(res) {
   $("#image-view").classList.toggle("hidden", modality !== "image");
   $("#video-view").classList.toggle("hidden", modality !== "video");
   $("#pc-view").classList.toggle("hidden", modality !== "pointcloud");
-  // 视频专属四宫格：视频 | 泳道 / JSON | graph；其他模态保持原布局
+  // Video-specific 2x2 grid: video | lanes / JSON | graph; other modalities keep the original layout
   $("#result").classList.toggle("video-mode", modality === "video");
   $("#video-lanes").classList.toggle("hidden", modality !== "video");
   if (modality !== "pointcloud") disposePc();
@@ -302,7 +304,7 @@ function renderResult(res) {
   $("#json-view").textContent = JSON.stringify(graph, null, 2);
 }
 
-/* ---- 3D：Three.js 点云 viewer（实例着色 / OBB / 点选联动） ---- */
+/* ---- 3D: Three.js point cloud viewer (instance coloring / OBB / pick-to-select sync) ---- */
 let pcState = null;
 
 function disposePc() {
@@ -327,17 +329,17 @@ async function renderPointcloud(res, graph) {
         return r.arrayBuffer();
       }));
   } catch (e) { view.textContent = `Failed to load point-cloud artifacts (${e.message})`; return; }
-  let facesBuf = null; // 有三角面 → 实心 mesh 渲染（3RScan 标注 PLY 本质是 mesh）
+  let facesBuf = null; // has triangle faces -> solid mesh rendering (3RScan annotated PLY is really a mesh)
   try {
     const r = await fetch(`${res.pc_url}/faces.bin`);
     if (r.ok) facesBuf = await r.arrayBuffer();
-  } catch { /* 无面数据则退回点渲染 */ }
+  } catch { /* no face data -> fall back to point rendering */ }
   const pos = new Float32Array(bufs[0]);
   const colU8 = new Uint8Array(bufs[1]);
   const inst = new Uint16Array(bufs[2]);
   const n = pos.length / 3;
 
-  // 两套颜色缓冲：原始 RGB / 实例色（与 graph 同色，未分配点压暗）
+  // Two color buffers: original RGB / instance colors (same colors as the graph, unassigned points dimmed)
   const colOrig = new Float32Array(n * 3);
   for (let i = 0; i < n * 3; i++) colOrig[i] = colU8[i] / 255;
   const rgbOf = {};
@@ -352,7 +354,7 @@ async function renderPointcloud(res, graph) {
     colInst[i * 3 + 2] = (rgb[2] / 255) * k;
   }
 
-  // 场景包围与相机
+  // Scene bounds and camera
   const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (let i = 0; i < n; i++) {
     for (let a = 0; a < 3; a++) {
@@ -393,8 +395,8 @@ async function renderPointcloud(res, graph) {
     getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#f5f5f2");
   const camera = new THREE.PerspectiveCamera(55, width / height,
                                              extent / 500, extent * 30);
-  camera.up.set(0, 0, 1); // 场景约定 z-up
-  // 初始距离按视场角计算，保证整个场景入画（不被裁切）
+  camera.up.set(0, 0, 1); // scene convention is z-up
+  // Initial distance computed from the FOV so the whole scene fits in view (not clipped)
   const fitDist = (extent / 2) / Math.tan((55 / 2) * Math.PI / 180) * 1.25;
   const dir = new THREE.Vector3(0.62, -0.62, 0.48).normalize();
   camera.position.copy(center).addScaledVector(dir, fitDist);
@@ -403,8 +405,9 @@ async function renderPointcloud(res, graph) {
   controls.enableDamping = true;
   controls.update();
 
-  // 天花板剔除（与后端 strip_ceiling_faces 同规则：法线近竖直 + 高度在
-  // 房高上部）——实心/点云两种模式都能从上方看进室内。墙面法线水平不受影响。
+  // Ceiling stripping (same rule as backend strip_ceiling_faces: near-vertical normal
+  // + height in the upper part of the room) -- lets both solid and point modes look
+  // into the room from above. Walls with horizontal normals are unaffected.
   const posAttr = new THREE.BufferAttribute(pos, 3);
   const colorAttr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
   let meshIndex = null, pointsIndex = null;
@@ -418,8 +421,8 @@ async function renderPointcloud(res, graph) {
     const zTop = zs[Math.floor(zs.length * 0.98)];
     const cut = zFloor + 0.6 * Math.max(zTop - zFloor, 0.5);
     const kept = [];
-    const keepV = new Uint8Array(n);   // 保留面引用到的顶点
-    const refd = new Uint8Array(n);    // 被任何面引用的顶点
+    const keepV = new Uint8Array(n);   // vertices referenced by kept faces
+    const refd = new Uint8Array(n);    // vertices referenced by any face
     for (let f = 0; f < facesAll.length; f += 3) {
       const a = facesAll[f], b = facesAll[f + 1], c = facesAll[f + 2];
       refd[a] = refd[b] = refd[c] = 1;
@@ -435,7 +438,7 @@ async function renderPointcloud(res, graph) {
       }
     }
     meshIndex = new Uint32Array(kept);
-    // 点云模式：保留面上的顶点 + 未被面引用（表面加密点）且低于剔除高度的点
+    // Points mode: vertices on kept faces + points not referenced by any face (surface densification points) below the stripping height
     const pk = [];
     for (let i = 0; i < n; i++) {
       if (keepV[i] || (!refd[i] && pos[i * 3 + 2] <= cut)) pk.push(i);
@@ -443,7 +446,7 @@ async function renderPointcloud(res, graph) {
     pointsIndex = new Uint32Array(pk);
   }
 
-  // 实心与点云两套对象共享 position/color 缓冲（着色/高亮一次生效）
+  // Solid and points objects share the position/color buffers (coloring/highlighting applies once for both)
   let meshObj = null;
   if (hasMesh) {
     const geomMesh = new THREE.BufferGeometry();
@@ -461,10 +464,10 @@ async function renderPointcloud(res, graph) {
   const ptsObj = new THREE.Points(geomPts, new THREE.PointsMaterial({
     size: extent * 0.005, vertexColors: true }));
   scene.add(ptsObj);
-  if (meshObj) ptsObj.visible = false; // 默认实心，可切换
+  if (meshObj) ptsObj.visible = false; // default solid, switchable
   const currentObj = () => (meshObj && meshObj.visible ? meshObj : ptsObj);
 
-  // OBB 线框（yaw-only，schema rotation=[yaw]）
+  // OBB wireframes (yaw-only, schema rotation=[yaw])
   const boxes = {};
   for (const node of graph.nodes) {
     const b = node.grounding?.bbox3d;
@@ -484,7 +487,7 @@ async function renderPointcloud(res, graph) {
     boxes[node.id] = line;
   }
 
-  // 点击 → 命中实例 → graph 联动（mesh 用命中面的顶点，points 用点下标）
+  // Click -> hit instance -> graph sync (mesh uses the hit face's vertex, points use the point index)
   const ray = new THREE.Raycaster();
   ray.params.Points = { threshold: extent * 0.008 };
   renderer.domElement.addEventListener("click", (ev) => {
@@ -503,7 +506,7 @@ async function renderPointcloud(res, graph) {
   });
 
   pcState = { renderer, scene, camera, controls, boxes, raf: 0,
-              // mesh（真实外观）默认原色；纯点（多为实例假色场景）默认实例色
+              // mesh (real appearance) defaults to original colors; pure points (mostly instance false-color scenes) default to instance colors
               mode: hasMesh ? "orig" : "inst",
               focus: null, inst, colorAttr, colOrig, colInst,
               numNodes: graph.nodes.length };
@@ -543,8 +546,9 @@ async function renderPointcloud(res, graph) {
 }
 
 function repaintPcColors() {
-  // 无选中：按当前模式整体着色；有选中（论文式高亮）：选中实例保持
-  // 实例色高亮、其余压成灰阶——形状仍可辨认但注意力聚焦
+  // No selection: color everything by the current mode; with a selection (paper-style
+  // highlight): selected instances keep their instance-color highlight, the rest are
+  // pushed to grayscale -- shapes stay recognizable but attention is focused
   if (!pcState) return;
   const { colorAttr, colOrig, colInst, inst, focus } = pcState;
   const arr = colorAttr.array;
@@ -569,7 +573,7 @@ function repaintPcColors() {
 }
 
 function pcSetFocus(ids) {
-  // ids = null 恢复全部；否则聚焦这些节点：点云高亮 + OBB 强调
+  // ids = null restores everything; otherwise focus these nodes: point-cloud highlight + OBB emphasis
   if (!pcState) return;
   pcState.focus = ids;
   for (const [nid, line] of Object.entries(pcState.boxes)) {
@@ -587,9 +591,9 @@ function pcSetHot(nodeId, on) {
     : (!focused ? 0.5 : (focused.includes(nodeId) ? 1.0 : 0.06));
 }
 
-/* ---- 视频：播放器 + 稠密 track 逐帧叠加 + 实体/关系时间轴泳道 ---- */
-// nodeId → {boxTrack, maskTrack, boxTol, maskTol, el, W, H}；
-// 稀疏 track（无 SAM2 传播）时间间隔大 → 容忍窗自动退化为 ±1.2s 锚帧窗
+/* ---- Video: player + dense track per-frame overlay + entity/relation timeline lanes ---- */
+// nodeId -> {boxTrack, maskTrack, boxTol, maskTol, el, W, H};
+// sparse tracks (no SAM2 propagation) have large time gaps -> tolerance window automatically degrades to a +/-1.2s anchor-frame window
 let videoTracks = {};
 
 function medianGap(regions) {
@@ -606,7 +610,7 @@ function toleranceOf(regions) {
 
 function nearestRegion(regions, t, tol) {
   if (!regions.length) return null;
-  let lo = 0, hi = regions.length - 1; // 按 time 升序二分
+  let lo = 0, hi = regions.length - 1; // binary search over time-ascending order
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (regions[mid].time < t) lo = mid + 1; else hi = mid;
@@ -628,7 +632,7 @@ function renderVideo(inputUrl, graph) {
   vid.controls = true;
   wrap.appendChild(vid);
   view.appendChild(wrap);
-  // 泳道放右侧独立格（四宫格 (1,2)），与播放联动
+  // Lanes go in their own cell on the right (grid cell (1,2)), synced with playback
   const lanesBody = document.querySelector("#video-lanes .lanes-body");
   lanesBody.innerHTML = "";
   const tl = document.createElement("div");
@@ -659,7 +663,7 @@ function renderVideo(inputUrl, graph) {
       videoTracks[node.id] = { boxTrack, boxTol: toleranceOf(boxTrack), el, W, H };
     }
     buildTimeline(tl, graph, dur, vid);
-    // timeupdate 仅 ~4Hz（暂停/拖动时够用）；播放中用 rAF 让稠密 track 逐帧跟随
+    // timeupdate is only ~4Hz (enough while paused/seeking); during playback use rAF so dense tracks follow frame by frame
     vid.addEventListener("timeupdate", () => updateVideoTime(vid, graph));
     let rafId = null;
     const rafStep = () => {
@@ -686,7 +690,7 @@ function buildTimeline(container, graph, dur, vid) {
     head.innerHTML = `<span class="pane-label" style="border:none;padding:0">${label}</span>`;
     container.appendChild(head);
   };
-  // ① 实体泳道：track 反推的在场区间（span_recalibrate）
+  // (1) Entity lanes: presence intervals derived from tracks (span_recalibrate)
   const tracked = graph.nodes.filter((n) => n.grounding?.type === "video_track" && n.grounding.time_range);
   if (tracked.length) {
     addHead("TIMELINE · entity presence");
@@ -708,7 +712,7 @@ function buildTimeline(container, graph, dur, vid) {
       container.appendChild(row);
     }
   }
-  // ② 关系泳道
+  // (2) Relation lanes
   addHead("TIMELINE · relation time ranges");
   for (const e of graph.edges) {
     const tr = e.time_range || [0, dur];
@@ -741,14 +745,14 @@ function updateVideoTime(vid, graph) {
     document.querySelector(`.tl-row[data-edge="${e.id}"]`)?.classList.toggle("tl-active", active);
     if (cy) cy.$(`#${e.id}`).toggleClass("time-inactive", !active);
   }
-  // 实体在场：泳道高亮 + graph 节点淡化
+  // Entity presence: lane highlight + graph node fading
   for (const n of graph.nodes) {
     const tr = n.grounding?.type === "video_track" ? n.grounding.time_range : null;
     const visible = tr ? t >= tr[0] && t <= tr[1] : true;
     document.querySelector(`.tl-row[data-node="${n.id}"]`)?.classList.toggle("tl-active", visible);
     if (cy) cy.$(`#${n.id}`).toggleClass("time-inactive", !visible);
   }
-  // bbox 逐帧跟随：取距当前时刻最近的 track 区域（容忍窗内）
+  // bbox per-frame following: take the track region nearest the current time (within the tolerance window)
   for (const [nodeId, st] of Object.entries(videoTracks)) {
     const reg = nearestRegion(st.boxTrack, t, st.boxTol);
     if (!reg) { st.el.style.display = "none"; continue; }
@@ -758,10 +762,10 @@ function updateVideoTime(vid, graph) {
     st.el.style.width = `${(reg.bbox[2] / st.W) * 100}%`;
     st.el.style.height = `${(reg.bbox[3] / st.H) * 100}%`;
   }
-  // mask 逐帧切换（LRU 缓存解码结果）
+  // mask per-frame switching (LRU cache for decoded results)
   let changed = false;
   for (const layer of maskLayers) {
-    if (!layer.maskTrack) continue; // 图像模式的静态层
+    if (!layer.maskTrack) continue; // static layer from image mode
     const reg = nearestRegion(layer.maskTrack, t, layer.maskTol);
     const key = reg ? reg.frame : null;
     if (key === layer.currentKey) continue;
@@ -774,7 +778,7 @@ function updateVideoTime(vid, graph) {
 
 function videoMaskCanvas(layer, reg) {
   let cv = layer.cache.get(reg.frame);
-  if (cv) { // LRU：重新触达移到末尾
+  if (cv) { // LRU: move to the end on re-access
     layer.cache.delete(reg.frame);
     layer.cache.set(reg.frame, cv);
     return cv;
@@ -809,11 +813,11 @@ function buildVideoMaskLayers(graph, W, H, wrap) {
   }
 }
 
-/* ---- mask 渲染（M2 阶段B：sam3_cascade 产出的 RLE mask）---- */
+/* ---- mask rendering (M2 Stage B: RLE masks produced by sam3_cascade) ---- */
 let maskCtx = null, maskLayers = [], maskHot = null, maskSolo = null;
 
 function decodeRle(rleStr) {
-  // 与 omnisg/vision/rle.py 对应："{h}x{w}:{counts}"，COCO 压缩 RLE，列主序
+  // Mirrors omnisg/vision/rle.py: "{h}x{w}:{counts}", COCO compressed RLE, column-major
   const [header, s] = [rleStr.slice(0, rleStr.indexOf(":")), rleStr.slice(rleStr.indexOf(":") + 1)];
   const [h, w] = header.split("x").map(Number);
   const counts = [];
@@ -829,7 +833,7 @@ function decodeRle(rleStr) {
     if (counts.length > 2) x += counts[counts.length - 2];
     counts.push(x);
   }
-  const data = new Uint8Array(h * w); // 列主序
+  const data = new Uint8Array(h * w); // column-major
   let pos = 0, val = 0;
   for (const cnt of counts) {
     if (val) data.fill(1, pos, pos + cnt);
@@ -894,7 +898,7 @@ function repaintMasks() {
   const cv = maskCtx.canvas;
   maskCtx.clearRect(0, 0, cv.width, cv.height);
   for (const layer of maskLayers) {
-    if (layer.shown === false || !layer.canvas) continue; // 视频：当前时刻无 mask 不画
+    if (layer.shown === false || !layer.canvas) continue; // video: skip when no mask at the current time
     let alpha = 0.32;
     if (maskSolo && !maskSolo.includes(layer.id)) alpha = 0.05;
     if (maskHot === layer.id) alpha = 0.55;
@@ -923,7 +927,7 @@ function renderImage(inputUrl, graph) {
       if (node.grounding?.type !== "image_region" || !bbox) continue;
       const [x, y, w, h] = bbox;
       const el = document.createElement("div");
-      // 有 mask 时 bbox 只作轮廓（着色由 mask 层负责，框内其余区域保持无色）
+      // With a mask the bbox is outline-only (coloring is handled by the mask layer, the rest of the box stays uncolored)
       el.className = node.grounding?.mask_rle ? "bbox has-mask" : "bbox";
       el.dataset.node = node.id;
       el.style.setProperty("--c", colorById[node.id]);
@@ -946,8 +950,9 @@ function esc(s) {
 }
 
 function renderText(text, graph) {
-  /* 双层标注：节点 = 彩色色块；关系 evidence = 虚线下划线。
-     两层可以任意重叠，因此按所有边界切成 segment，逐段合成样式。 */
+  /* Two annotation layers: nodes = colored highlights; relation evidence = dashed underline.
+     The layers may overlap arbitrarily, so the text is cut into segments at every boundary
+     and styles are composed per segment. */
   const nodeMarks = [];
   for (const node of graph.nodes) {
     if (node.grounding?.type === "text_span") {
@@ -1047,15 +1052,16 @@ function renderGraph(graph) {
         "line-color": inkColor, "line-opacity": 1, "width": 2.5,
         "target-arrow-color": inkColor, "color": inkColor, "font-weight": "bold",
       }},
-      // 视频：graph 随播放动态变化——当前时刻不在场的实体/不成立的关系直接隐藏
-      // （节点隐藏时 cytoscape 自动隐藏其关联边）
+      // Video: the graph changes dynamically with playback -- entities absent / relations
+      // not holding at the current time are hidden outright
+      // (cytoscape automatically hides a node's incident edges when it is hidden)
       { selector: "edge.time-inactive", style: { "display": "none" } },
       { selector: "node.time-inactive", style: { "display": "none" } },
       { selector: ".dimmed", style: { "opacity": 0.25 } },
     ],
     layout: layoutOpts(),
     wheelSensitivity: 0.2,
-    // 手势/按钮缩放范围放开到 0.15–3；初始 fit 的过度放大由 layoutstop 钳制
+    // Gesture/button zoom range widened to 0.15-3; excessive initial fit zoom is clamped at layoutstop
     minZoom: 0.15,
     maxZoom: 3,
   });
@@ -1073,8 +1079,8 @@ function renderGraph(graph) {
 }
 
 function layoutOpts() {
-  // 斥力随节点数自适应：小图（文本 4-6 节点）保持紧凑，
-  // 大图（3D 场景 20+ 节点）足够铺开不挤成一团
+  // Repulsion adapts to node count: small graphs (text, 4-6 nodes) stay compact,
+  // large graphs (3D scenes, 20+ nodes) spread out enough to avoid clumping
   const n = graphData?.nodes?.length || 6;
   return { name: "cose", padding: 30, animate: true, animationDuration: 450,
            nodeRepulsion: Math.max(9000, n * n * 900),
@@ -1106,7 +1112,7 @@ function selectEdge(edgeId) {
   if (!edge) return;
   const subj = graphData.nodes.find((n) => n.id === edge.subject);
   const obj = graphData.nodes.find((n) => n.id === edge.object);
-  // 原文/图像：只保留该关系的 evidence 与两端节点，其余降透明
+  // Text/image: keep only this relation's evidence and its endpoint nodes, dim the rest
   document.querySelectorAll(".seg, .bbox").forEach((el) => {
     const inEdge = (el.dataset.edges || "").split(" ").includes(edgeId);
     const isEnd = el.dataset.node === edge.subject || el.dataset.node === edge.object;
@@ -1116,7 +1122,7 @@ function selectEdge(edgeId) {
   maskSolo = [edge.subject, edge.object];
   repaintMasks();
   pcSetFocus([edge.subject, edge.object]);
-  // 图：只保留该边及两端
+  // Graph: keep only this edge and its endpoints
   cy.elements().addClass("dimmed");
   const cyEdge = cy.$(`#${edgeId}`);
   cyEdge.removeClass("dimmed").addClass("hot");
@@ -1176,7 +1182,7 @@ function clearSelection() {
 /* ---------------- file selection ---------------- */
 function setSelectedFile(file) {
   if (file) {
-    // 点云无标准 MIME，按扩展名校验；图像/视频按 MIME
+    // Point clouds have no standard MIME type, validate by extension; image/video by MIME
     const isPc = /\.(ply|pcd)$/i.test(file.name || "");
     const ok = inputMode === "pointcloud" ? isPc
       : file.type.startsWith(inputMode === "video" ? "video/" : "image/");
@@ -1241,8 +1247,8 @@ async function openSettings() {
 }
 
 function addModelRow() {
-  // 任意 OpenAI-compatible 端点都能注册为新模型（GPT / Qwen / InternVL /
-  // vLLM / LMDeploy / 中转……），保存进 configs/models.local.yaml
+  // Any OpenAI-compatible endpoint can be registered as a new model (GPT / Qwen /
+  // InternVL / vLLM / LMDeploy / proxy...), saved into configs/models.local.yaml
   const row = document.createElement("div");
   row.className = "mrow";
   row.innerHTML = `
@@ -1283,8 +1289,8 @@ function addModelRow() {
     });
     if (!resp.ok) { show(false, await resp.text()); return; }
     show(true, `${body.name} added`);
-    await loadModels();   // 顶栏 MODEL 下拉即时可选
-    openSettings();       // 重新渲染列表（新模型出现，可继续测连通）
+    await loadModels();   // immediately selectable in the top-bar MODEL dropdown
+    openSettings();       // re-render the list (new model appears, connectivity can be tested)
   };
   return row;
 }
@@ -1376,7 +1382,7 @@ $("#download").addEventListener("click", () => {
 });
 $("#relayout").addEventListener("click", () => { if (cy) cy.layout(layoutOpts()).run(); });
 
-/* 缩放控件：以视口中心为锚点缩放 */
+/* Zoom controls: zoom anchored at the viewport center */
 function zoomBy(factor) {
   if (!cy) return;
   const container = $("#cy");
@@ -1408,7 +1414,7 @@ $("#label-mode").addEventListener("click", (ev) => {
       if (edge) cyEdge.data("label", displayPredicate(edge));
     });
   }
-  // 图像模式：bbox 左上角标签同步切换
+  // Image mode: bbox top-left labels switch in sync
   document.querySelectorAll(".bbox").forEach((el) => {
     const node = graphData?.nodes.find((n) => n.id === el.dataset.node);
     const tag = el.querySelector(".btag");

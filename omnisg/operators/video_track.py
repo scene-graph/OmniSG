@@ -1,17 +1,22 @@
-"""Video pipeline, step 3: 跨帧身份关联 + SAM2 稠密传播 track。
+"""Video pipeline, step 3: cross-frame identity association + SAM2 dense propagation track.
 
-"检测 ↔ 传播"交替（OmniSG-Design.md §4.3）：
-  ① 关键帧 k 的实体检测（per_frame_sg 粗框）与 SAM2 从 k-1 传播过来的
-     mask 做 IoU 贪心匹配 —— 传播 mask 本身就是最强的跨帧身份证据，
-     不依赖文本 label 匹配（两只狗也不会串）；
-  ② 未匹配的检测 = 新物体入场：先做一次逐实体精确定位（_locate_one，
-     物体表面代表点），再以点提示注册进 SAM2 视频 session；
-  ③ 传播 mask 丢失（遮挡/漂移）而检测按名字对上的对象：用该帧检测
-     重新锚定（re-anchor），track 得以延续；
-  ④ 最后一个关键帧之后继续传播到片尾，track 覆盖全片。
+"Detect <-> propagate" alternation (OmniSG-Design.md §4.3):
+  (1) Entity detections at keyframe k (per_frame_sg coarse boxes) are greedily
+      IoU-matched against masks SAM2 propagated from k-1 -- the propagated mask
+      itself is the strongest cross-frame identity evidence, with no reliance
+      on text-label matching (two dogs will not get crossed);
+  (2) Unmatched detection = new object entering: first run one per-entity
+      precise localization (_locate_one, representative point on the object
+      surface), then register it into the SAM2 video session via point prompt;
+  (3) Objects whose propagated mask is lost (occlusion/drift) but whose
+      detection matches by name: re-anchor with this frame's detection so the
+      track continues;
+  (4) After the last keyframe, keep propagating to the end of the clip so the
+      track covers the whole video.
 
-SAM2 权重未就绪时降级为稀疏关联：跨关键帧按"稳定实体名 → label+粗框
-IoU"贪心匹配，track 仅含关键帧粗框（无 mask）。
+When SAM2 weights are not ready, degrade to sparse association: greedy matching
+across keyframes by "stable entity name -> label + coarse-box IoU"; tracks then
+contain only keyframe coarse boxes (no masks).
 """
 from __future__ import annotations
 
@@ -24,7 +29,8 @@ from ..core.registry import register
 from ..llm import LLMClient, resolve_model
 from .image_ground import _iou, _locate_one
 
-# 传播 mask 与检测粗框的 IoU 匹配阈值；带名字佐证时放宽
+# IoU matching thresholds between propagated masks and detection coarse boxes;
+# relaxed when corroborated by a matching name
 _IOU_MATCH = 0.2
 _IOU_MATCH_NAMED = 0.05
 
@@ -65,11 +71,12 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
     client = LLMClient(entry)
     width, height = int(info.get("width") or 0), int(info.get("height") or 0)
 
-    # grounding 后端（与图像的三选一对齐）：
-    #   vlm  — 稀疏关联，仅关键帧粗框，无本地模型
-    #   sam2 — VLM 定位点+框联合提示注册 → SAM2 视频传播（默认）
-    #   sam3 — SAM3 概念分割出整物 mask 作种子（无点提示的部件/整体歧义）
-    #          → SAM2 视频传播；SAM3 未就绪时退回 sam2 种子
+    # grounding backend (mirrors the image three-way choice):
+    #   vlm  -- sparse association, keyframe coarse boxes only, no local model
+    #   sam2 -- VLM point+box joint prompt registration -> SAM2 video propagation (default)
+    #   sam3 -- SAM3 concept segmentation yields whole-object mask as seed
+    #          (avoids the part/whole ambiguity of point prompts)
+    #          -> SAM2 video propagation; falls back to sam2 seeds if SAM3 not ready
     ground = str(video_cfg.get("ground", "sam2"))
     if video_cfg.get("no_propagation"):
         ground = "vlm"
@@ -96,7 +103,7 @@ def track_associate(ctx: PipelineContext) -> PipelineContext:
         try:
             nodes, assign, stride, weak_seeds = _dense_associate(
                 ctx, frame_graphs, client, width, height, video_cfg, sam2_cfg, ground)
-        except Exception as exc:  # 传播失败不拖垮 pipeline，降级为稀疏关联
+        except Exception as exc:  # propagation failure must not sink the pipeline; go sparse
             ctx.state.setdefault("warnings", []).append(
                 f"SAM2 video propagation failed, downgraded to sparse association: {exc}")
             nodes, assign = _sparse_associate(ctx, frame_graphs, client, width, height)
@@ -143,16 +150,18 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
         checkpoint_dir=sam2_cfg.get("checkpoint_dir"))
     mask_stride = int(video_cfg.get("mask_stride", 1))
     sam3_cfg = ctx.config.get("sam3") or {}
-    weak_seeds = [0]  # 种子质检：注册 mask 与检测粗框严重脱节的计数
+    weak_seeds = [0]  # seed QC: count of registered masks badly detached from detection box
 
     next_uid = [1]
     nodes_by_obj: dict[int, dict] = {}
     assign: dict[tuple[int, str], int] = {}
-    # dense_idx → {obj_id: (bbox, rle)}；raw mask 只保留当前关键帧用于匹配
+    # dense_idx -> {obj_id: (bbox, rle)}; raw masks kept only for the current
+    # keyframe, for matching
     regions: dict[int, dict[int, tuple]] = {}
 
     def _ingest(seg) -> None:
-        """流式消费传播结果：边传播边 RLE 压缩，raw mask 不落地。"""
+        """Consume propagation results as a stream: RLE-compress while
+        propagating; raw masks never persist."""
         for d_idx, per_obj in seg:
             entry = {}
             for obj_id, mask in per_obj.items():
@@ -166,7 +175,8 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
             regions[d_idx] = entry
 
     def _sam3_seed_mask(det: dict, kf: dict):
-        """SAM3 概念分割 → 与检测粗框 IoU 消歧 → 整物种子 mask。"""
+        """SAM3 concept segmentation -> IoU disambiguation against the detection
+        coarse box -> whole-object seed mask."""
         from ..vision import sam3_backend
 
         concept = det.get("label") or det.get("name") or ""
@@ -186,17 +196,21 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
                 return _iou(ref, [x0, y0, x1 - x0, y1 - y0])
             best = max(insts, key=score)
             if score(best) < 0.1:
-                return None  # 同概念多实例但都对不上粗框，宁缺毋滥
+                # multiple instances of the concept but none matches the
+                # coarse box; better none than wrong
+                return None
             return best["mask"]
         return insts[0]["mask"]
 
     def _register(det: dict, kf: dict, d_idx: int, obj_id: Optional[int] = None) -> Optional[int]:
-        """注册（或重新锚定）一个对象；返回 obj_id。
+        """Register (or re-anchor) one object; returns obj_id.
 
-        种子优先级：SAM3 整物 mask（ground=sam3）> VLM 点+框联合提示
-        （框约束 extent、点消除部件/整体粒度歧义）> 粗框。注册后做种子
-        质检：mask 外接框与检测粗框 IoU 过低记 weak seed（标签-区域
-        错位的主要来源就是坏种子被静默采纳）。
+        Seed priority: SAM3 whole-object mask (ground=sam3) > VLM point+box
+        joint prompt (box constrains extent, point removes part/whole
+        granularity ambiguity) > coarse box. After registration run seed QC:
+        if the mask bounding box has too low an IoU with the detection coarse
+        box, record a weak seed (silently accepted bad seeds are the main
+        source of label-region misalignment).
         """
         seed_mask = _sam3_seed_mask(det, kf) if ground == "sam3" else None
         point = box = None
@@ -206,7 +220,7 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
                 point = r["point"] or (r["box"][0] + r["box"][2] / 2,
                                        r["box"][1] + r["box"][3] / 2)
                 box = r["box"]
-            elif det.get("box"):  # 精确定位失败退回粗框
+            elif det.get("box"):  # precise localization failed: fall back to coarse box
                 b = det["box"]
                 point, box = (b[0] + b[2] / 2, b[1] + b[3] / 2), b
             if point is None:
@@ -219,7 +233,7 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
             bbox = _mask_bbox(mask)
             ref = det.get("box") or box
             if bbox and ref and _iou(bbox, ref) < 0.05:
-                weak_seeds[0] += 1  # 种子与检测严重脱节：极可能跟踪了别的东西
+                weak_seeds[0] += 1  # seed badly detached from detection: likely tracking something else
             regions.setdefault(d_idx, {})[oid] = (
                 bbox, rle_codec.encode_mask(mask))
         return oid
@@ -231,15 +245,18 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
         if nodes_by_obj and prev_dense is not None and d_idx > prev_dense:
             _ingest(tracker.propagate(prev_dense, d_idx - prev_dense))
 
-        current = regions.get(d_idx, {})  # obj_id → (bbox, rle)
+        current = regions.get(d_idx, {})  # obj_id -> (bbox, rle)
         detections = fg["entities"]
         matched_det: set[int] = set()
         matched_obj: set[int] = set()
 
-        # ⓪ 名字唯一双向匹配优先：VLM 被要求跨帧使用稳定实体名，名字在
-        #    检测侧与节点侧都唯一时直接对上（IoU 贪心可能把检测错配给
-        #    邻近对象的传播 mask，造成重复建节点）；传播 mask 丢失或与
-        #    检测粗框完全脱节（漂移）时用本帧检测重新锚定
+        # (0) unique-name bidirectional matching first: the VLM is required to
+        #    use stable entity names across frames, so when a name is unique on
+        #    both the detection side and the node side, match directly (greedy
+        #    IoU could misassign a detection to a neighboring object's
+        #    propagated mask, creating duplicate nodes); when the propagated
+        #    mask is lost or fully detached from the detection coarse box
+        #    (drift), re-anchor with this frame's detection
         det_name_count = Counter(det["name"] for det in detections)
         node_name_count = Counter(nd["name"] for nd in nodes_by_obj.values())
         node_of_name = {nd["name"]: oid for oid, nd in nodes_by_obj.items()
@@ -260,7 +277,7 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
             _merge_det(nodes_by_obj[obj_id], det)
             assign[(fi, det["name"])] = obj_id
 
-        # ① 剩余检测与传播 mask 做 IoU 贪心匹配
+        # (1) greedy IoU matching between remaining detections and propagated masks
         candidates = []
         for i, det in enumerate(detections):
             if i in matched_det or not det.get("box"):
@@ -281,8 +298,9 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
             _merge_det(nodes_by_obj[obj_id], detections[i])
             assign[(fi, detections[i]["name"])] = obj_id
 
-        # IoU 未命中但实体名对上的对象 → 重新锚定（传播丢失/漂移都由该帧
-        # 检测重新校正，不重复建节点）；真正的新对象 → 注册
+        # objects missed by IoU but matched by entity name -> re-anchor (both
+        # propagation loss and drift get corrected by this frame's detection,
+        # no duplicate nodes); genuinely new objects -> register
         unmatched_by_name = {nodes_by_obj[o]["name"]: o for o in nodes_by_obj
                              if o not in matched_obj}
         news = [(i, det) for i, det in enumerate(detections) if i not in matched_det]
@@ -299,9 +317,9 @@ def _dense_associate(ctx, frame_graphs, client, width, height, video_cfg,
         prev_dense = d_idx
 
     if nodes_by_obj and prev_dense is not None and prev_dense < tracker.num_frames - 1:
-        _ingest(tracker.propagate(prev_dense, None))  # 尾段传播到片尾
+        _ingest(tracker.propagate(prev_dense, None))  # tail segment: propagate to end of clip
 
-    # regions → 每个对象的时间序 track
+    # regions -> time-ordered track per object
     for d_idx in sorted(regions):
         meta = tracker.frames_meta[d_idx]
         for obj_id, (bbox, rle) in regions[d_idx].items():
@@ -329,7 +347,7 @@ def _sparse_associate(ctx, frame_graphs, client, width, height):
         taken: set[int] = set()
         news = []
         for det in fg["entities"]:
-            # ① 稳定实体名直接对上；② 同 label + 粗框 IoU 贪心
+            # (1) direct match on stable entity name; (2) same label + greedy coarse-box IoU
             hit = next((nd for nd in nodes
                         if nd["uid"] not in taken and nd["name"] == det["name"]), None)
             if hit is None and det.get("box"):
@@ -350,7 +368,8 @@ def _sparse_associate(ctx, frame_graphs, client, width, height):
             else:
                 news.append(det)
 
-        # 新对象：首次出现帧做一次精确定位（并行），粗框兜底
+        # new objects: run one precise localization at the first-appearance frame
+        # (in parallel), coarse box as fallback
         with ThreadPoolExecutor(max_workers=4) as pool:
             located = list(pool.map(
                 lambda d: _locate_one(client, kf["path"], d, width, height), news))

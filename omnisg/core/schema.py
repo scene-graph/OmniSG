@@ -48,7 +48,7 @@ class VideoTrackGrounding(BaseModel):
 class Box3D(BaseModel):
     center: list[float]
     size: list[float]
-    rotation: Optional[list[float]] = None  # [yaw]：竖直朝上 OBB 绕 z 轴弧度
+    rotation: Optional[list[float]] = None  # [yaw]: upright (yaw-only) OBB, radians about the z axis
 
 
 class PCSegmentGrounding(BaseModel):
@@ -65,8 +65,8 @@ Grounding = Annotated[
 
 class Node(BaseModel):
     id: str
-    label: str  # 粗粒度类别（person, dog…），开放词表
-    raw_label: Optional[str] = None  # 细粒度命名（elderly lady, golden retriever…）
+    label: str  # coarse-grained category (person, dog…), open vocabulary
+    raw_label: Optional[str] = None  # fine-grained name (elderly lady, golden retriever…)
     attributes: list[str] = Field(default_factory=list)
     confidence: float = 1.0
     grounding: Optional[Grounding] = None
@@ -75,8 +75,8 @@ class Node(BaseModel):
 class Edge(BaseModel):
     id: str
     subject: str  # node id
-    predicate: str  # 规范谓词（3D 按 3DSSG 定义；其余模态为归一化谓词）
-    raw_predicate: Optional[str] = None  # 自然语言表达（"to the left of"）
+    predicate: str  # canonical predicate (3D follows 3DSSG; other modalities use normalized predicates)
+    raw_predicate: Optional[str] = None  # natural-language phrasing ("to the left of")
     object: str  # node id
     confidence: float = 1.0
     time_range: Optional[list[float]] = None  # video only

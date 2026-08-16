@@ -64,7 +64,7 @@ def test_span_align_name_fallback_when_mention_hallucinated():
     ctx = PipelineContext(modality="text", text=text, model="mock")
     ctx.state["raw_parse"] = {
         "entities": [{"name": "cat", "label": "cat",
-                      "mentions": ["the fluffy feline"]}],  # LLM 改写，原文没有
+                      "mentions": ["the fluffy feline"]}],  # LLM paraphrase, absent from source text
         "relations": [],
     }
     ctx = span_align(ctx)
@@ -90,7 +90,7 @@ def test_span_verify_removes_invalid_spans_and_evidence():
                        "evidence": "sleeps on the sofa"}],
     }
     ctx = span_align(ctx)
-    # 注入坏数据模拟未来 aligner 出错：越界 span + 无效 evidence
+    # Inject bad data to simulate a future aligner bug: out-of-range span + invalid evidence
     ctx.graph.nodes[0].grounding.spans.append(TextSpan(start=900, end=920))
     ctx.graph.edges[0].evidence = {"text_span": {"start": 500, "end": 510}}
     ctx = span_verify(ctx)
@@ -101,7 +101,7 @@ def test_span_verify_removes_invalid_spans_and_evidence():
 
 def test_parse_mock_end_to_end():
     graph = parse("A young girl is feeding pigeons in the park.", model="mock",
-                  config={})  # 隔离全局 config
+                  config={})  # isolate from global config
     assert graph.meta.modality == "text"
     assert graph.meta.model == "mock"
     assert graph.meta.pipeline == ["llm_parse", "span_align", "span_verify"]
@@ -116,11 +116,11 @@ def test_parse_mock_end_to_end():
 
 def test_parse_unknown_modality_rejected():
     with pytest.raises(NotImplementedError):
-        parse("whatever", modality="rgbd")  # RGB-D pipeline 属于 M5-b
+        parse("whatever", modality="rgbd")  # RGB-D pipeline belongs to M5-b
 
 
 def test_custom_model_registry_roundtrip(tmp_path, monkeypatch):
-    """网页「Add model」：自定义模型入注册表、可覆盖 key、可删除。"""
+    """Web "Add model": custom models enter the registry, keys can be overridden, entries can be removed."""
     from omnisg.llm import client as llm_client
 
     monkeypatch.setattr(llm_client, "LOCAL_OVERRIDES_PATH",
@@ -134,15 +134,15 @@ def test_custom_model_registry_roundtrip(tmp_path, monkeypatch):
     assert entry["capabilities"] == ["text", "vision"]
     status = llm_client.model_status(entry)
     assert status["custom"] and status["key_set"]
-    # 编辑不填 key → 保留旧 key；save_override 直接改自定义条目
+    # Editing without a key -> old key preserved; save_override edits the custom entry in place
     llm_client.save_custom_model("my-vllm", "internvl3-8b",
                                  "http://10.0.0.3:8000/v1")
     entry = next(m for m in llm_client.load_registry()["models"]
                  if m["name"] == "my-vllm")
     assert entry["api_key"] == "sk-test"
     assert entry["base_url"] == "http://10.0.0.3:8000/v1"
-    # 删除
+    # Removal
     assert llm_client.remove_custom_model("my-vllm")
     assert not any(m["name"] == "my-vllm"
                    for m in llm_client.load_registry()["models"])
-    assert not llm_client.remove_custom_model("gpt-4o")  # 内置不可删
+    assert not llm_client.remove_custom_model("gpt-4o")  # built-ins cannot be removed

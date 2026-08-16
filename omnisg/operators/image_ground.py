@@ -1,11 +1,13 @@
 """Image modality, step 3: node grounding.
 
-M2 阶段 A 默认算子 `vlm_box_ground`：再调一次 VLM 让它给每个实体框出
-bounding box（0-1000 归一化坐标 → 像素）。无需本地模型即可用。
+M2 stage A default operator `vlm_box_ground`: call the VLM once more to draw a
+bounding box for each entity (0-1000 normalized coordinates -> pixels). Usable
+without any local model.
 
-阶段 B 的 `sam3_cascade`（SAM3 直出 + GroundingDINO 回退出精细 mask，
-OmniSG-Design.md §4.2）在此注册占位：装好 [image] 依赖后替换实现即可，
-pipeline YAML 里把 ground 步骤的 op 换成 sam3_cascade 无需改其他代码。
+Stage B's `sam3_cascade` (SAM3 direct output + GroundingDINO fallback for fine
+masks, OmniSG-Design.md §4.2) is registered here as a placeholder: replace the
+implementation once the [image] dependencies are installed; swapping the ground
+step's op to sam3_cascade in the pipeline YAML requires no other code changes.
 """
 from __future__ import annotations
 
@@ -41,8 +43,9 @@ Entity: {name}
 Class: {label}{attrs}
 If several similar objects are present, pick the one best matching the description above."""
 
-# —— batch 模式（config: grounding_batch: true）：一次调用给出全部实体的框。
-# 便宜（1 次调用），但实体间易串框；默认关闭，准确率优先。
+# -- batch mode (config: grounding_batch: true): one call returns boxes for all
+# entities. Cheap (1 call), but boxes easily bleed between entities; off by
+# default, accuracy first.
 BATCH_SYSTEM_PROMPT = """\
 You are an object localization assistant. For each requested entity, give one
 tight bounding box in the image.
@@ -72,7 +75,7 @@ def _to_pixel_box(raw_box: list, width: int, height: int) -> Optional[list[float
     y0 = max(0.0, min(float(raw_box[1]), 1000.0)) / 1000 * height
     x1 = max(0.0, min(float(raw_box[2]), 1000.0)) / 1000 * width
     y1 = max(0.0, min(float(raw_box[3]), 1000.0)) / 1000 * height
-    if x1 - x0 < 2 or y1 - y0 < 2:  # QC: 丢弃零面积/退化框
+    if x1 - x0 < 2 or y1 - y0 < 2:  # QC: drop zero-area / degenerate boxes
         return None
     return [round(x0, 1), round(y0, 1), round(x1 - x0, 1), round(y1 - y0, 1)]
 
@@ -97,8 +100,9 @@ def _locate_one(client: LLMClient, source_file: str, ent: dict,
     """One VLM call per entity — batch localization lets boxes bleed between
     entities; isolating each query localizes noticeably more accurately.
 
-    返回 {"box": [x,y,w,h] 像素, "point": (x,y) 像素 | None}。point 是 VLM 指定
-    的"落在物体本身上"的代表点（对被遮挡的 lake/sky 类区域至关重要）。"""
+    Returns {"box": [x,y,w,h] in pixels, "point": (x,y) in pixels | None}. point
+    is the VLM-specified representative point "on the object itself" (critical
+    for occluded lake/sky-like regions)."""
     name = (ent.get("name") or "").strip().lower()
     attrs = ent.get("attributes") or []
     user = USER_TEMPLATE.format(
@@ -109,7 +113,7 @@ def _locate_one(client: LLMClient, source_file: str, ent: dict,
     try:
         result = client.chat_json(SYSTEM_PROMPT, user, images=[source_file])
     except Exception:
-        return None  # 单实体失败不拖垮整图，该节点标记未定位
+        return None  # one failed entity must not sink the whole image; node stays ungrounded
     if not result.get("found", True):
         return None
     box = _to_pixel_box(result.get("bbox_1000") or [], width, height)
@@ -136,10 +140,11 @@ def vlm_box_ground(ctx: PipelineContext) -> PipelineContext:
     entities = raw["entities"]
     batch_mode = bool(ctx.config.get("grounding_batch"))
     if batch_mode:
-        # 省钱模式：1 次调用全部实体（精度略降，见 config 注释）
+        # cost-saving mode: 1 call for all entities (slightly lower accuracy, see config comment)
         box_by_name = _locate_batch(client, ctx.source_file, entities, width, height)
     else:
-        # 默认：逐实体独立定位；小线程池并行补回逐个调用的耗时
+        # default: per-entity independent localization; a small thread pool
+        # recovers the latency of one-call-per-entity
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(
                 lambda ent: _locate_one(client, ctx.source_file, ent, width, height),
@@ -162,7 +167,7 @@ def vlm_box_ground(ctx: PipelineContext) -> PipelineContext:
 
 def _build_graph(ctx: PipelineContext, raw: dict,
                  grounding_by_name: dict[str, ImageGrounding]) -> int:
-    """由 raw_parse + 各实体的 grounding 组装 SceneGraph（vlm/sam3 共用）。"""
+    """Assemble the SceneGraph from raw_parse + per-entity groundings (shared by vlm/sam3)."""
     nodes: list[Node] = []
     name_to_id: dict[str, str] = {}
     for i, ent in enumerate(raw["entities"]):
@@ -213,11 +218,14 @@ def _xyxy_to_xywh(box: list[float]) -> list[float]:
 
 @register("sam2_box_ground")
 def sam2_box_ground(ctx: PipelineContext) -> PipelineContext:
-    """SAM 2.1 级联 grounding：VLM 逐实体定位 → 框心作 point prompt → SAM2 精细 mask。
+    """SAM 2.1 cascade grounding: VLM per-entity localization -> box center as
+    point prompt -> SAM2 fine mask.
 
-    不把 VLM 框直接作为 box prompt——VLM 框常截不全物体，会限定 SAM2 的分割
-    范围；改用框中心作正向点提示，SAM2 自行决定物体完整 extent（multimask
-    取最优）。mask 成功的节点 bbox 由 mask 外接框重新修正。
+    The VLM box is NOT used directly as a box prompt -- VLM boxes often fail to
+    cover the whole object and would constrain SAM2's segmentation extent;
+    instead the box center serves as a positive point prompt, letting SAM2
+    decide the object's full extent itself (best-of multimask). For nodes whose
+    mask succeeds, the bbox is corrected to the mask's bounding box.
     """
     raw = ctx.state.get("raw_parse")
     if raw is None or not ctx.source_file:
@@ -235,16 +243,18 @@ def sam2_box_ground(ctx: PipelineContext) -> PipelineContext:
     entry = resolve_model(ctx.model, ctx.config.get("registry"))
     client = LLMClient(entry)
 
-    # ① VLM 逐实体粗框（并行）
+    # (1) VLM per-entity coarse boxes (in parallel)
     with ThreadPoolExecutor(max_workers=4) as pool:
         rough = list(pool.map(
             lambda ent: _locate_one(client, ctx.source_file, ent, width, height),
             entities,
         ))
 
-    # ② point prompt：优先用 VLM 指定的"物体表面代表点"（框中心对被遮挡的
-    #    lake/sky 类区域会打到前景物上），缺失时才退回框中心；
-    #    VLM 框面积作为 multimask 候选的尺度先验（防止 forest/sky 选中小碎片）
+    # (2) point prompt: prefer the VLM-specified "point on the object surface"
+    #    (for occluded lake/sky-like regions the box center would land on a
+    #    foreground object); fall back to the box center only when missing.
+    #    VLM box area serves as a scale prior for multimask candidates
+    #    (prevents forest/sky from selecting a small fragment)
     located = [(ent, r) for ent, r in zip(entities, rough) if r]
     points = [r["point"] or (r["box"][0] + r["box"][2] / 2, r["box"][1] + r["box"][3] / 2)
               for _, r in located]
@@ -264,7 +274,7 @@ def sam2_box_ground(ctx: PipelineContext) -> PipelineContext:
             grounding_by_name[name] = ImageGrounding(
                 bbox=tight, mask_rle=rle_codec.encode_mask(mask))
             masked += 1
-        else:  # mask 失败退回 VLM 框
+        else:  # mask failed: fall back to the VLM box
             grounding_by_name[name] = ImageGrounding(bbox=r["box"])
             box_only += 1
 
@@ -283,12 +293,13 @@ def sam2_box_ground(ctx: PipelineContext) -> PipelineContext:
 
 @register("sam3_cascade")
 def sam3_cascade(ctx: PipelineContext) -> PipelineContext:
-    """M2 阶段B：SAM3 概念分割级联（OmniSG-Design.md §4.2 step 3）。
+    """M2 stage B: SAM3 concept-segmentation cascade (OmniSG-Design.md §4.2 step 3).
 
-    ① 逐 label 用 SAM3 text-prompt 得到该概念全部实例的 mask+box+score（质检
-       由 score_threshold 完成）；
-    ② 同 label 多实体时消歧：VLM 逐实体粗定位 bbox，与 SAM3 实例做 IoU 贪心匹配；
-    ③ SAM3 找不到的实体回退 VLM bbox（无 mask，仅框）。
+    (1) Per label, SAM3 text-prompt yields mask+box+score for all instances of
+        that concept (QC handled by score_threshold);
+    (2) Disambiguation when one label has multiple entities: VLM per-entity
+        coarse bbox, greedy IoU matching against SAM3 instances;
+    (3) Entities SAM3 cannot find fall back to the VLM bbox (no mask, box only).
     """
     raw = ctx.state.get("raw_parse")
     if raw is None or not ctx.source_file:
@@ -333,7 +344,7 @@ def sam3_cascade(ctx: PipelineContext) -> PipelineContext:
             if len(remaining_ents) == 1:
                 _assign(remaining_ents.pop(0), instances[0])
             else:
-                # 多实例消歧：VLM 粗定位 → IoU 贪心匹配
+                # multi-instance disambiguation: VLM coarse localization -> greedy IoU matching
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     rough = list(pool.map(
                         lambda e: _locate_one(client, ctx.source_file, e, width, height),
@@ -344,18 +355,18 @@ def sam3_cascade(ctx: PipelineContext) -> PipelineContext:
                     rbox = r["box"] if r else None
                     if not rbox or not pool_insts:
                         continue
-                    # 实例 dict 含 numpy mask，不能用 ==/remove（数组真值歧义）——
-                    # 按下标取最优并 pop
+                    # instance dicts hold numpy masks, so ==/remove are unusable
+                    # (ambiguous array truth value) -- pick best by index and pop
                     best_j = max(range(len(pool_insts)),
                                  key=lambda j: _iou(rbox, _xyxy_to_xywh(pool_insts[j]["box"])))
                     if _iou(rbox, _xyxy_to_xywh(pool_insts[best_j]["box"])) >= 0.1:
                         _assign(ent, pool_insts.pop(best_j))
                         matched_ids.add(id(ent))
                 remaining_ents = [e for e in remaining_ents if id(e) not in matched_ids]
-                # 无粗框可匹配的实体按 score 顺序吃掉剩余实例
+                # entities without a coarse box to match consume remaining instances in score order
                 while remaining_ents and pool_insts:
                     _assign(remaining_ents.pop(0), pool_insts.pop(0))
-        # SAM3 没找到（或实例不够）的实体：回退 VLM bbox（无 mask）
+        # entities SAM3 missed (or ran out of instances for): fall back to VLM bbox (no mask)
         for ent in remaining_ents:
             r = _locate_one(client, ctx.source_file, ent, width, height)
             if r:

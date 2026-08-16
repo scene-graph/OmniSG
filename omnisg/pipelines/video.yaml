@@ -1,16 +1,16 @@
 name: video_default
 steps:
-  - id: sample      # 关键帧采样（默认自适应：变化等分位；video.sampling/max_frames 可调）
+  - id: sample      # keyframe sampling (default adaptive: change equal-quantile; tunable via video.sampling/max_frames)
     op: video_keyframes
-  - id: persg       # 逐关键帧 image-based SG（每帧 1 次 VLM 调用 + 帧内去冗余）
+  - id: persg       # per-keyframe image-based SG (1 VLM call per frame + intra-frame de-redundancy)
     op: per_frame_sg
     depends_on: [sample]
-  - id: track       # 跨帧身份关联 + SAM2 稠密传播 track（无 SAM2 时稀疏降级）
+  - id: track       # cross-frame identity association + SAM2 dense propagation track (sparse fallback without SAM2)
     op: track_associate
     depends_on: [persg]
-  - id: aggregate   # 关系时序聚合：缺口桥接 + 变化仲裁 + 分段成边
+  - id: aggregate   # relation temporal aggregation: gap bridging + change arbitration + segmenting into edges
     op: temporal_aggregate
     depends_on: [track]
-  - id: recalibrate # track 反推 node/edge 时间区间，组装 SceneGraph
+  - id: recalibrate # derive node/edge time intervals from tracks, assemble SceneGraph
     op: span_recalibrate
     depends_on: [aggregate]

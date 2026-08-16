@@ -1,19 +1,19 @@
 name: pointcloud_default
 steps:
-  - id: load        # 读 .ply/.pcd（识别 3RScan objectId GT 实例）+ 降采样
+  - id: load        # read .ply/.pcd (recognize 3RScan objectId GT instances) + downsampling
     op: pc_load
-  - id: render      # numpy 点 splat 多视角渲染（像素→点索引映射）
+  - id: render      # numpy point-splat multi-view rendering (pixel -> point index mapping)
     op: pc_render_views
     depends_on: [load]
-  - id: segment     # 实例分割：gt / sam3 多视角融合 / geometric（config pointcloud.seg）
+  - id: segment     # instance segmentation: gt / sam3 multi-view fusion / geometric (config pointcloud.seg)
     op: pc_instance_seg
     depends_on: [render]
-  - id: label       # 多视角 crop VLM 命名投票（label=3DSSG 词表 / raw=自然语言）
+  - id: label       # multi-view crop VLM naming votes (label=3DSSG vocabulary / raw=natural language)
     op: pc_label
     depends_on: [segment]
-  - id: relations   # 几何谓词（3DSSG 定义）+ VLM 语义精化
+  - id: relations   # geometric predicates (3DSSG definitions) + VLM semantic refinement
     op: pc_relations
     depends_on: [label]
-  - id: build       # OBB + 点索引 sidecar + viewer artifacts → SceneGraph
+  - id: build       # OBB + point-index sidecar + viewer artifacts -> SceneGraph
     op: pc_build_graph
     depends_on: [relations]
