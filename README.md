@@ -53,7 +53,7 @@ omnisg serve                    # → http://127.0.0.1:8230
 ```
 
 The web UI has four input tabs (text / image / video / 3D), a live pipeline progress view, and modality-native result views: highlighted source spans, mask overlays, a video player with frame-following tracks + entity/relation timeline lanes, and a
-Three.js solid-mesh 3D viewer with instance highlighting — all linked to the interactive graph. `评测` (evaluation) and `API 文档` pages are linked from the top bar.
+Three.js solid-mesh 3D viewer with instance highlighting — all linked to the interactive graph. Evaluation and API Docs pages are linked from the top bar.
 
 ### CLI
 

@@ -23,13 +23,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
-# M2 阶段B：本地 SAM3 分割（transformers 集成，Mac MPS / CUDA / CPU）
+# M2 stage B: local SAM segmentation (transformers integration, Mac MPS / CUDA / CPU)
 image = ["torch>=2.7", "torchvision", "transformers>=5.0", "accelerate", "huggingface_hub", "numpy"]
-# M4：视频（帧提取）；本地分割复用 [image]
+# M4: video (frame extraction); local segmentation reuses [image]
 video = ["opencv-python-headless"]
-# M5 路线A：点云（读取 + numpy 渲染 + 几何）；SAM3 分割复用 [image]
+# M5 route A: point cloud (loading + numpy rendering + geometry); SAM3 segmentation reuses [image]
 pointcloud = ["plyfile", "scipy"]
-# 后续里程碑: rgbd = [...], all = [...]
+# future milestones: rgbd = [...], all = [...]
 
 [project.scripts]
 omnisg = "omnisg.cli:main"
