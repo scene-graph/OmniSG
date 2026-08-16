@@ -16,7 +16,7 @@ Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects t
 orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
 with modality-native grounding and an interactive web visualization.
 
-
+![cover page](assets/images/cover-page.png)
 
 ---
 
@@ -54,8 +54,11 @@ cp .env.example .env            # fill in OPENAI_API_KEY etc. (or skip and use t
 omnisg serve                    # → http://127.0.0.1:8230
 ```
 
-The web UI has four input tabs (text / image / video / 3D), a live pipeline progress view, and modality-native result views: highlighted source spans, mask overlays, a video player with frame-following tracks + entity/relation timeline lanes, and a
-Three.js solid-mesh 3D viewer with instance highlighting — all linked to the interactive graph. Evaluation and API Docs pages are linked from the top bar.
+The web UI has four input tabs (text / image / video / 3D), a live pipeline progress
+view, and modality-native result views, all linked to the interactive graph — a
+step-by-step walkthrough (every modality, model setup, evaluation, with screenshots)
+is in **[WebUI_README.md](WebUI_README.md)**.
+
 
 ### CLI
 
@@ -80,6 +83,9 @@ print(graph.to_json())                            # unified SceneGraph JSON
 from omnisg.eval import evaluate
 report = evaluate(pred_graph, gold_graph, protocols="all", match="synset")
 ```
+
+The complete reference — every CLI flag, SDK parameter, model-selection recipe, and
+configuration key — is in **[api_README.md](api_README.md)** (also served in-app at `/api.html`).
 
 ## Evaluation
 
