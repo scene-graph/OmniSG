@@ -16,7 +16,7 @@ Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects t
 orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
 with modality-native grounding and an interactive web visualization.
 
-![cover page](assets/images/cover-page.png)
+![cover page](assets/images/parsing-image.png)
 
 ---
 
