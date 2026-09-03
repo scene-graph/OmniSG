@@ -13,7 +13,6 @@
   <img alt="platform" src="https://img.shields.io/badge/local-Mac%20MPS%20%7C%20CUDA%20%7C%20CPU-green">
 </p>
 
-
 Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects the modality,
 orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
 with modality-native grounding and an interactive web visualization.
