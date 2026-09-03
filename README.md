@@ -5,12 +5,14 @@
   </picture>
 </p>
 
+
 <p align="center"><b>OmniSG — Omni-modal Scene Graph Platform</b></p>
 <p align="center">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="platform" src="https://img.shields.io/badge/local-Mac%20MPS%20%7C%20CUDA%20%7C%20CPU-green">
 </p>
+
 
 Feed it <b>text, an image, a video, or a 3D point cloud</b> — OmniSG detects the modality,
 orchestrates the right parsing pipeline, and returns a <b>unified scene graph JSON</b>
