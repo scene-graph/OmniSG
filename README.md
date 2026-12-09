@@ -220,10 +220,11 @@ are not included in this repository.
 ## Citation
 
 ```bibtex
-@inproceedings{omnisg2026,
+
+@inproceedings{zhang2027omnisg,
   title     = {OmniSG: Omni-modal Scene Graph Parser},
-  author    = {TODO},
-  booktitle = {TODO},
-  year      = {2026}
+  author    = {Zhang, Yue and Yan, Yixin and Wu, Shengqiong},
+  booktitle = {AAAI 2027 Workshop on Geometric and Spatial Reasoning in Vision-Language Models (GSR-VLM)},
+  year      = {2027}
 }
 ```
