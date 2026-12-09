@@ -1,0 +1,251 @@
+# Exact config of the image Node-First (VLM) run in Table 2 (snapshot of the run, paths made relative).
+evaluation:
+  mapper:
+    enabled: false
+image:
+  pipeline_mode: node_first_pairwise
+  node_first:
+    object_vocabulary:
+      enabled: false
+      path: configs/gqa200_objects.json
+    grounding:
+      keep_ungrounded: true
+      retry_count: 1
+      min_confidence: null
+      workers: 12
+      group_same_class: true
+      collision_retry_count: 1
+      collision_iou_threshold: 0.8
+      collision_containment_threshold: 0.9
+      collision_center_distance_threshold: 0.04
+    grounding_refinement:
+      enabled: true
+      group_same_class: true
+      crop_margin: 0.2
+      apply_confidence_threshold: 0.75
+      keep_original_on_ambiguous: true
+      reject_duplicate_final_boxes: true
+      retry_count: 1
+      max_workers: 12
+      small_object:
+        enabled: true
+        max_bbox_area_ratio: 0.005
+        parent_margin: 0.25
+        min_context_pixels: 128
+        context_box_scale: 4.0
+        target_pixels: 1024
+    supplemental_discovery:
+      share_first_round_history: true
+      enabled: true
+      max_rounds: 2
+      full_image_audit: true
+      max_new_candidates: 12
+      min_discovery_confidence: 0.35
+      retry_count: 1
+      max_workers: 12
+      tile_discovery:
+        enabled: true
+        rows: 2
+        columns: 2
+        overlap: 0.15
+      grounding:
+        min_confidence: 0.65
+        retry_count: 1
+        workers: 12
+      refinement:
+        enabled: true
+        apply_confidence_threshold: 0.75
+      duplicate_verification:
+        enabled: true
+        iou_threshold: 0.8
+        panels_per_call: 4
+        crop_margin: 0.2
+        apply_confidence_threshold: 0.8
+        retry_count: 1
+        max_workers: 12
+    sam3_grounding:
+      use_box_prompt: true
+      enabled: false
+      device: cuda
+      checkpoint_dir: checkpoints/sam3
+      score_threshold: 0.5
+      min_match_iou: 0.3
+      verify_below_iou: 0.7
+      ambiguity_margin: 0.1
+      apply_confidence_threshold: 0.75
+      panels_per_call: 4
+      crop_margin: 0.2
+      retry_count: 1
+      max_workers: 12
+    pair_proposal:
+      all_pairs_max_nodes: 0
+      nearest_k: 2
+      person_neighbor_k: 3
+      small_object_area_ratio: 0.01
+      small_object_neighbor_k: 3
+      soft_budget_per_node: 0
+    pair_visualization:
+      union_crop_margin: 0.2
+      save_images: true
+    edge_prediction:
+      backend: vlm
+      relate_anything:
+        checkpoint: .cache/relateanything/relsgg-vits16plus/model.pth
+        device: cuda
+        vocabulary_path: configs/gqa200_predicates.json
+      labels_visible: true
+      batching:
+        enabled: true
+        panels_per_call: 4
+        panel_size: 768
+        crop_margin: 0.2
+        center_distance_threshold: 0.2
+        small_object_area_ratio: 0.005
+        small_panels_per_call: 2
+    edge_execution:
+      max_workers: 12
+      max_in_flight: 12
+      request_timeout_seconds: 60
+      max_retries: 2
+grounding_batch: false
+refine_batch: false
+operators:
+  image:
+    ground: sam3_cascade
+sam2:
+  device: auto
+  checkpoint_dir: checkpoints/sam2
+video:
+  pipeline_mode: node_first
+  frame_workers: 2
+  association:
+    method: auto
+    iou_weight: 0.6
+    position_weight: 0.3
+    category_weight: 0.1
+    max_center_distance: 0.2
+    min_score: 0.35
+    ambiguity_margin: 0.05
+    max_missed_keyframes: 2
+    reanchor_iou: 0.2
+  ground: sam2
+  max_frames: 8
+  sampling: adaptive
+  gap_tolerance: 1
+  propagate_stride: 1
+  mask_stride: 1
+rgbd:
+  max_frames: 8
+  pixel_stride: 2
+  max_points: 80000
+  min_depth: 0.1
+  max_depth: 8.0
+pointcloud:
+  pipeline_mode: original
+  renderer: auto
+  save_render_maps: false
+  seg: auto
+  max_points: 400000
+  densify_points: 250000
+  ring_views: 8
+  top_views: 1
+  render_size: 768
+  global_discovery_view_selection:
+    method: original
+  label_votes: 3
+  seg_views: 5
+  sam3_score_threshold: 0.35
+  label_source: vlm
+  close_by_dist: 0.5
+  close_by_max_per_node: 3
+  comparatives: true
+  comparative_dist: 1.5
+  semantic_relations: true
+  physical_pair_scoring:
+    enabled: true
+    weights:
+      distance: 0.5
+      overlap: 0.2
+      contact: 0.3
+    size_floor_m: 0.1
+    contact_scale_m: 0.05
+  relationship_view_selection:
+    method: original
+    num_candidates: 72
+    azimuth_step_deg: 30
+    elevation_angles_deg:
+    - 15
+    - 30
+    - 45
+    distance_scales:
+    - 1.5
+    - 2.5
+    min_clearance_m: 0.15
+    min_frustum_coverage: 0.8
+    min_projected_pixels: 400
+    min_visibility: 0.6
+    weights:
+      visibility: 0.5
+      area: 0.3
+      centering: 0.2
+    top_k: 3
+    min_angular_separation_deg: 20
+    debug: false
+  node_first:
+    views:
+      primary_ring_views: 3
+      include_top_view: true
+      max_views: 6
+      max_workers: 2
+    local_views:
+      enabled: false
+      overlap: 0.15
+      render_size: 1024
+      preview_size: 320
+      candidate_azimuths:
+      - 0
+      - 90
+      - 180
+      - 270
+      elevation_deg: 58
+      fov_deg: 60
+      target_fill: 0.78
+      max_new_nodes: 24
+      retry_count: 1
+      timeout: 180
+      save_preview_maps: false
+      fail_open: true
+    sam3:
+      enabled: true
+      score_threshold: 0.35
+      min_points: 1
+      min_mask_area_ratio: 0.0
+      max_mask_area_ratio: 0.85
+      max_instances_per_concept: 12
+    backprojection:
+      split_disconnected_components: true
+      cluster_eps: null
+      cluster_min_points: 1
+      min_component_points: 1
+    fusion:
+      point_overlap_threshold: 0.25
+      bbox3d_iou_threshold: 0.2
+      max_normalized_center_distance: 0.15
+      ambiguity_point_overlap: 0.6
+      ambiguity_bbox3d_iou: 0.4
+      ambiguity_max_normalized_center_distance: 0.05
+      verify_ambiguous: true
+      panels_per_call: 4
+      crop_margin: 0.2
+      apply_confidence_threshold: 0.75
+      retry_count: 1
+      core_point_iou_threshold: 0.05
+      core_point_overlap_threshold: 0.2
+      core_cross_label_point_iou: 0.25
+      core_cross_label_overlap: 0.6
+      max_size_weight: 12.0
+sam3:
+  use_box_prompt: true
+  score_threshold: 0.5
+  device: auto
+  checkpoint_dir: checkpoints/sam3

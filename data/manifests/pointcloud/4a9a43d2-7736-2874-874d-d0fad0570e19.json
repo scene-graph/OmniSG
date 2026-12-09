@@ -1,0 +1,7 @@
+[
+  {
+    "id": "3dssg_4a9a43d2-7736-2874-874d-d0fad0570e19",
+    "modality": "pointcloud",
+    "source": "datasets/3RScan_input/4a9a43d2-7736-2874-874d-d0fad0570e19/mesh.ply"
+  }
+]

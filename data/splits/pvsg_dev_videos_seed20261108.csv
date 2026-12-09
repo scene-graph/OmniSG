@@ -1,0 +1,7 @@
+video_id,source,role,video_path,fps,width,height,duration,total_frames
+0028_4021064662,vidor,fixed_dev,datasets/PVSG/vidor/videos/0028_4021064662.mp4,5.0,640,480,19.0,95
+0004_11566980553,vidor,drawn_dev,datasets/PVSG/vidor/videos/0004_11566980553.mp4,5.0,640,480,57.4,287
+P05_05,epic_kitchen,drawn_dev,datasets/PVSG/epic_kitchen/videos/P05_05.mp4,5.0,1920,1080,155.6,778
+P11_11,epic_kitchen,drawn_dev,datasets/PVSG/epic_kitchen/videos/P11_11.mp4,5.0,1920,1080,66.4,332
+1bfe5ac2-cbf8-4364-8a30-60d97dd395df_1,ego4d,drawn_dev,datasets/PVSG/ego4d/videos/1bfe5ac2-cbf8-4364-8a30-60d97dd395df_1.mp4,5.0,1440,1080,84.0,420
+22cc4d54-34be-4580-983a-9e710e831c16,ego4d,drawn_dev,datasets/PVSG/ego4d/videos/22cc4d54-34be-4580-983a-9e710e831c16.mp4,5.0,1920,1080,43.4,217

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omnisg"
+version = "0.1.0"
+description = "OmniSG — omni-modal scene graph parsing platform"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "pydantic>=2",
+  "pyyaml",
+  "httpx",
+  "fastapi",
+  "uvicorn[standard]",
+  "python-multipart",
+  "pillow",
+  "nltk",
+  "numpy",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+# M2 stage B: local SAM segmentation (transformers integration, Mac MPS / CUDA / CPU)
+image = ["torch>=2.7", "torchvision", "transformers>=5.0", "accelerate", "huggingface_hub", "numpy"]
+# M4: video (frame extraction); local segmentation reuses [image]
+video = ["opencv-python-headless", "scipy"]
+# M5 route A: point cloud (loading + numpy rendering + geometry); SAM3 segmentation reuses [image]
+pointcloud = ["plyfile", "scipy"]
+pointcloud-textured = ["open3d>=0.19,<0.20"]
+rgbd = ["scipy", "open3d>=0.19,<0.20"]
+visualization = ["plotly", "imageio-ffmpeg", "opencv-python-headless", "pillow>=10.1"]
+
+[project.scripts]
+omnisg = "omnisg.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["omnisg*"]
+
+[tool.setuptools.package-data]
+omnisg = ["pipelines/*.yaml", "web_static/**/*", "resources/*.txt"]

@@ -1,0 +1,28 @@
+name: rgbd_node_first
+# RGB-D sequence with known poses -> TSDF mesh -> the unchanged point-cloud node-first pipeline
+# (pointcloud_node_first.yaml with pc_load replaced by rgbd_tsdf). Point-cloud settings come from
+# the `pointcloud:` config section, TSDF settings from `rgbd.tsdf`.
+steps:
+  - id: load
+    op: rgbd_tsdf
+  - id: render
+    op: pc_render_views
+    depends_on: [load]
+  - id: node_discovery
+    op: pc_node_first_views
+    depends_on: [render]
+  - id: local_discovery
+    op: pc_node_first_local_views
+    depends_on: [node_discovery]
+  - id: masks
+    op: pc_node_first_masks
+    depends_on: [local_discovery]
+  - id: fusion
+    op: pc_node_first_fusion
+    depends_on: [masks]
+  - id: relations
+    op: pc_relations
+    depends_on: [fusion]
+  - id: build
+    op: pc_node_first_build_graph
+    depends_on: [relations]

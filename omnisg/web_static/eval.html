@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniSG · Evaluation</title>
+<link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <a href="./" style="display:flex;align-items:center;gap:.7rem;text-decoration:none;color:inherit">
+      <svg class="mark" width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+        <g fill="none" stroke-width="11" stroke-linecap="round">
+          <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="var(--sp1)"/>
+          <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="var(--sp2)"/>
+          <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="var(--sp3)"/>
+          <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="var(--sp4)"/>
+        </g>
+        <g stroke="currentColor" stroke-width="4">
+          <line x1="60" y1="43" x2="44" y2="73"/><line x1="60" y1="43" x2="77" y2="69"/><line x1="44" y1="73" x2="77" y2="69"/>
+        </g>
+        <g fill="currentColor">
+          <circle cx="60" cy="43" r="8"/><circle cx="44" cy="73" r="8"/><circle cx="77" cy="69" r="8"/>
+        </g>
+      </svg>
+      <div class="brand-text">
+        <div class="wordmark">Omni<span class="sg">SG</span></div>
+        <div class="tagline">evaluation</div>
+      </div>
+    </a>
+  </div>
+  <div class="top-right">
+    <a class="nav-link" href="./">&larr; Parse</a>
+    <a class="nav-link" href="api.html">API Docs</a>
+    <span class="badge">EVALUATION</span>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="eval-setup">
+    <div class="card-head">
+      <span class="card-title">Evaluation Input</span>
+      <span class="hint">Upload gold (GT) and pred (prediction) SceneGraph JSON (single graph or array, aligned by index);
+        the format matches the &ldquo;Download JSON&rdquo; export — see the <a href="#doc-format" onclick="document.getElementById('doc-format').open = true">JSON Format Reference</a> below</span>
+    </div>
+    <div class="eval-files">
+      <div class="eval-file">
+        <div class="pane-label">GOLD · Ground Truth</div>
+        <div class="dropzone" id="dz-gold">
+          <button class="chip" data-target="gold" type="button">Choose file</button>
+          <span class="file-chip mono" id="chip-gold">No file selected</span>
+        </div>
+      </div>
+      <div class="eval-file">
+        <div class="pane-label">PRED · Prediction</div>
+        <div class="dropzone" id="dz-pred">
+          <button class="chip" data-target="pred" type="button">Choose file</button>
+          <span class="file-chip mono" id="chip-pred">No file selected</span>
+        </div>
+      </div>
+      <input type="file" id="file-gold" accept=".json" hidden>
+      <input type="file" id="file-pred" accept=".json" hidden>
+    </div>
+    <!-- Tier 1: protocol -->
+    <div class="eval-opts">
+      <div class="opt-group" id="grp-protocols">
+        <span class="model-label">Protocol</span>
+        <label title="Classic SGG triad: boxes and classes both come from the prediction; nodes matched by IoU + class"><input type="checkbox" value="sgdet" checked> SGDet</label>
+        <label title="Classic SGG triad: boxes treated as given; predict classes + predicates"><input type="checkbox" value="sgcls" checked> SGCls</label>
+        <label title="Classic SGG triad: boxes and classes treated as given; predict predicates only"><input type="checkbox" value="predcls" checked> PredCls</label>
+        <label title="Non-standard lenient protocol: compares triplet labels only, no grounding constraint — use for text modality or predictions without reliable boxes"><input type="checkbox" value="phrase" checked> Phrase · triplets only (no grounding)</label>
+      </div>
+    </div>
+    <!-- Tier 2: triplet metrics -->
+    <div class="eval-opts">
+      <div class="opt-group" id="grp-triplet">
+        <span class="model-label">Triplet Metrics</span>
+        <label><input type="checkbox" value="recall" checked> Recall@K</label>
+        <label><input type="checkbox" value="ng_recall" checked> No Graph Constraint Recall@K</label>
+        <label><input type="checkbox" value="mean_recall" checked> Mean Recall@K</label>
+        <label><input type="checkbox" value="topk_accuracy" checked> Top-K Accuracy</label>
+        <span class="model-label">K</span>
+        <input type="text" id="ks-input" value="20, 50, 100" title="Comma-separated K values; @all is always included"
+               style="width:8rem;font-family:var(--font-mono);font-size:.76rem;
+                      border:1px solid var(--line);border-radius:6px;padding:.3rem .5rem;
+                      background:var(--card);color:var(--ink)">
+      </div>
+    </div>
+    <!-- Tier 3: other metrics -->
+    <div class="eval-opts">
+      <div class="opt-group" id="grp-other">
+        <span class="model-label">Other Metrics</span>
+        <label><input type="checkbox" value="predicate" checked> Predicate</label>
+        <label><input type="checkbox" value="nodes" checked> Nodes</label>
+        <label><input type="checkbox" value="grounding" checked> Grounding</label>
+      </div>
+    </div>
+    <!-- Matching mode: independent of the metric tiers -->
+    <div class="eval-opts">
+      <div class="opt-group">
+        <span class="model-label">MATCH</span>
+        <select id="match-mode">
+          <option value="synset" selected>synset · synonyms/hypernyms</option>
+          <option value="exact">exact · lenient equality</option>
+          <option value="closed">closed · strict equality</option>
+          <option value="soft">soft · embedding</option>
+        </select>
+        <span class="model-label">IoU threshold</span>
+        <input type="number" id="iou-thr" value="0.5" min="0.1" max="0.95" step="0.05"
+               style="width:4.5rem;font-family:var(--font-mono);font-size:.76rem;
+                      border:1px solid var(--line);border-radius:6px;padding:.3rem .4rem;
+                      background:var(--card);color:var(--ink)">
+        <span class="model-label">VOCAB</span>
+        <button class="chip" id="pick-vocab" type="button">Vocabulary (optional)</button>
+        <span class="hint mono" id="chip-vocab"></span>
+        <input type="file" id="file-vocab" accept=".json" hidden>
+      </div>
+      <span class="flex-gap"></span>
+      <button class="chip" id="load-demo">Load sample data</button>
+      <button class="primary" id="run-eval">Evaluate <span class="arrow">&rarr;</span></button>
+    </div>
+    <div class="error hidden" id="eval-error"></div>
+  </section>
+
+  <section class="hidden" id="eval-result">
+    <div class="result-head">
+      <span class="card-title">Evaluation Report</span>
+      <span class="stats mono" id="eval-config"></span>
+      <span class="flex-gap"></span>
+      <button class="ghost" id="dl-json">Download JSON</button>
+      <button class="ghost" id="dl-csv">Download CSV</button>
+    </div>
+    <div id="protocol-tables" class="proto-grid"></div>
+    <article class="pane" id="other-pane" style="margin-top:1rem">
+      <div class="pane-label">OTHER · Other Metrics</div>
+      <div class="pane-body"><table class="rtable" id="tbl-other"></table></div>
+    </article>
+  </section>
+
+  <!-- ============ Docs: JSON format ============ -->
+  <section class="card">
+    <details id="doc-format">
+      <summary class="card-title">JSON Format Reference — what gold / pred files to upload</summary>
+      <div class="doc-body">
+        <p>gold and pred use the <strong>same format</strong>: the unified OmniSG SceneGraph JSON — i.e. the format exported by &ldquo;Download JSON&rdquo; on the parse result page.
+        Pass one object for a single sample; <strong>pass a JSON array for multiple samples</strong>, with gold and pred aligned one-to-one by index (lengths must match).</p>
+        <pre class="doc-code">{
+  "meta": { "modality": "image" },          // text | image | video (other meta fields optional)
+  "nodes": [
+    {
+      "id": "n0",                           // unique within the graph; referenced by edges
+      "label": "girl",                      // coarse class (open-vocabulary, lowercase)
+      "raw_label": "little girl in red",    // optional: fine-grained name (also used in label matching)
+      "attributes": ["young"],              // optional
+      "confidence": 0.95,                   // optional, default 1.0
+      "grounding": {                        // optional; if missing, node is excluded from grounding metrics
+        // image:
+        "type": "image_region",
+        "bbox": [x, y, w, h],               // pixels, top-left + width/height
+        "mask_rle": "600x800:kjU7..."       // optional; if present, mask is preferred for IoU
+        // for text use instead:
+        // "type": "text_span",
+        // "spans": [{"start": 2, "end": 12}]  // character ranges, multiple allowed (coreference)
+        // for video use instead:
+        // "type": "video_track",
+        // "time_range": [2.0, 9.0],          // seconds the entity is present
+        // "track": [                          // per-frame regions (sparse keyframes are fine —
+        //   {"frame": 2, "time": 2.0,         //  matching pairs nearest frames within 0.5s)
+        //    "bbox": [x, y, w, h], "mask_rle": "..."}  // mask optional, preferred for IoU
+        // ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "subject": "n0",                      // node id
+      "predicate": "holding",               // predicate (open-vocabulary, lowercase)
+      "object": "n1",
+      "confidence": 0.9,                    // optional; Recall@K sorts by it in descending order
+      "time_range": [2.0, 5.0]              // video only: seconds the relation holds
+    }
+  ]
+}</pre>
+        <p class="hint">Minimum viable: meta.modality + nodes(id, label) + edges(id, subject, predicate, object).
+        Missing confidence defaults to 1.0 (making the Recall@K ranking indistinguishable — pred should provide real scores).
+        Sample downloads: <a href="api/eval/demo/gold" download="gold.json">gold.json</a> ·
+        <a href="api/eval/demo/pred" download="pred.json">pred.json</a>;
+        see <code>omnisg/eval/converters/gqa.py</code> for a dataset conversion example (GQA → unified format).</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============ Docs: metrics ============ -->
+  <section class="card">
+    <details id="doc-metrics">
+      <summary class="card-title">Metric Reference — how each metric is computed</summary>
+      <div class="doc-body">
+        <p><strong>Evaluation protocols (PROTOCOL)</strong> — define when a predicted triplet counts as a hit against GT, mirroring the classic SGG protocols:</p>
+        <table class="rtable">
+          <tr><th>Protocol</th><th>Node correspondence</th><th>Hit condition</th></tr>
+          <tr><td class="mono">SGDet</td><td>grounding IoU ≥ threshold <strong>and</strong> label match (Hungarian optimal one-to-one)</td><td>both endpoint nodes matched + both classes correct + predicate correct — full detection protocol</td></tr>
+          <tr><td class="mono">SGCls</td><td>grounding IoU ≥ threshold (localization only, boxes treated as given)</td><td>both endpoint nodes matched + both classes correct + predicate correct</td></tr>
+          <tr><td class="mono">PredCls</td><td>same as SGCls</td><td>both endpoint nodes matched + predicate correct (classes treated as given, not scored)</td></tr>
+          <tr><td class="mono">Phrase</td><td>no grounding constraint</td><td><strong>Non-standard lenient protocol</strong>, not on the same semantic level as the triad above: compares only the (subject, predicate, object) labels. Suited to text modality or open-vocabulary demos without reliable boxes; multiple same-name instances get conflated, so its numbers are not directly comparable with the triad</td></tr>
+        </table>
+        <p class="hint">Correct usage of SGCls / PredCls: nodes in the pred file should carry the same (or nearly identical) grounding as GT — i.e. the &ldquo;GT boxes given&rdquo; setting; span IoU works the same way for text modality. All three grounded protocols avoid the same-name-instance conflation of phrase mode.</p>
+        <p><strong>Label matching (MATCH)</strong>: in open-vocabulary settings, pred "man" vs GT "person" should not count as an error; closed-vocabulary benchmarks require strict equality. Four modes:</p>
+        <ul>
+          <li><code>closed</code>: strict string equality (lowercasing/whitespace normalization only, no plural/synonym tolerance) — for closed-vocabulary protocols; with a VOCAB vocabulary file it also reports <code>oov_label_rate / oov_predicate_rate</code> (fraction of predictions outside the vocabulary); vocabulary format <code>{"labels": [...], "predicates": [...]}</code>;</li>
+          <li><code>exact</code>: string equality after normalization + naive singular/plural folding;</li>
+          <li><code>synset</code> (default): WordNet synset overlap, or one term is a <em>hypernym within 2 hops</em> of the other (man→adult→person ✓). The check is directional, so siblings that merely share a hypernym (cat/dog) are not mismatched; if the corpus is unavailable, falls back to exact and flags it in the report;</li>
+          <li><code>soft</code>: sentence-embedding cosine similarity ≥ 0.9 (requires sentence-transformers).</li>
+        </ul>
+        <table class="rtable">
+          <tr><th>Metric</th><th>Computation</th></tr>
+          <tr><td class="mono">Recall@K</td>
+              <td>Triplets are reduced to (subject_label, predicate, object_label); predictions are sorted by confidence in descending order, the top K taken, then <strong>greedily matched one-to-one</strong> against GT (all three fields must pass label matching). R@K = matched GT count / total GT; multi-sample micro aggregation (sum first, then divide). R@all is the untruncated version.</td></tr>
+          <tr><td class="mono">mean Recall</td>
+              <td>GT triplets are grouped by predicate; recall is computed per predicate (over all predictions), then <strong>macro-averaged</strong> — reflects long-tail predicate performance (cf. the mR@K motivation of Tang et al.).</td></tr>
+          <tr><td class="mono">predicate accuracy</td>
+              <td>Pairs are first matched by subject+object labels only (greedy one-to-one, ignoring the predicate); among successfully matched pairs, the fraction with the correct predicate — similar to PredCls's &ldquo;given the object pair, is the predicate correct&rdquo;, but open-vocabulary. Confusion matrix: rows = GT predicates, columns = predicted predicates, over the same pairs.</td></tr>
+          <tr><td class="mono">node P / R / F1</td>
+              <td>Hungarian (optimal one-to-one) node pairing: any label (or raw_label) passing label matching is a candidate; the assignment maximizes the number of pairs first, then total grounding IoU. P = pairs / predicted nodes, R = pairs / GT nodes, F1 is the harmonic mean.</td></tr>
+          <tr><td class="mono">grounding mean IoU / acc@0.5</td>
+              <td>Computed over paired nodes: for images, <strong>mask IoU</strong> when both sides have masks, otherwise bbox IoU; for text, character-set IoU (union over multiple spans); for video, <strong>st-IoU</strong> = time-range IoU × mean per-frame spatial IoU (regions of the sparser track are paired to the nearest frame of the other track within 0.5 s, so sparse keyframe predictions compare fairly against dense GT annotations; unpaired regions count 0). mean IoU is the average; acc@0.5 is the fraction with IoU ≥ 0.5. Pairs where either side lacks grounding are excluded (denominator is grounding_evaluated).</td></tr>
+        </table>
+        <p class="hint">Correspondence to the classic SGG protocols (<a href="https://github.com/KaihuaTang/Scene-Graph-Benchmark.pytorch/blob/master/METRICS.md" target="_blank" rel="noopener">Scene-Graph-Benchmark METRICS.md</a>):
+        <code>SGDet/SGCls/PredCls</code> + <code>closed</code> matching + a vocabulary file ≈ their closed-vocabulary benchmark protocol (node correspondence uses Hungarian optimal matching; Recall@K applies the graph-constraint per-pair top-1 rule, with a temporal extension for video where time-disjoint predicates on the same pair are all kept);
+        <code>phrase</code> + <code>synset/soft</code> = the open-vocabulary demo protocol. When reproducing published numbers, state the protocol combination (recorded in the report config).</p>
+      </div>
+    </details>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>OmniSG v0.1 · Evaluation</span>
+  <span><a class="nav-link" href="./">Parse &rarr;</a> · <a class="nav-link" href="api.html">API Docs &rarr;</a></span></footer>
+
+<script src="eval.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+name: pointcloud_direct
+steps:
+  - id: load     # same loader as the node-first main line
+    op: pc_load
+  - id: render   # same rendered views as the main line (pointcloud.global_discovery_view_selection, e.g. triple_round)
+    op: pc_render_views
+    depends_on: [load]
+  - id: direct   # pure-VLM baseline: one call over all views -> objects + per-view bbox_1000 + relations
+    op: vlm_direct_pc_sg
+    depends_on: [render]

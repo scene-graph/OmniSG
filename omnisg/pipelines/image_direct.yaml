@@ -1,0 +1,4 @@
+name: image_direct
+steps:
+  - id: direct   # pure-VLM baseline: one call -> entities + bbox_1000 + relations, nothing else
+    op: vlm_direct_sg

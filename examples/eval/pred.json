@@ -1,0 +1,304 @@
+[
+  {
+    "meta": {
+      "schema_version": "0.1",
+      "modality": "text",
+      "pipeline": [],
+      "model": "demo"
+    },
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "woman",
+        "attributes": [
+          "young"
+        ],
+        "grounding": {
+          "type": "text_span",
+          "spans": [
+            {
+              "start": 2,
+              "end": 12
+            }
+          ]
+        }
+      },
+      {
+        "id": "n1",
+        "label": "pigeons",
+        "attributes": [],
+        "grounding": {
+          "type": "text_span",
+          "spans": [
+            {
+              "start": 24,
+              "end": 31
+            }
+          ]
+        }
+      },
+      {
+        "id": "n2",
+        "label": "fountain",
+        "attributes": [],
+        "grounding": {
+          "type": "text_span",
+          "spans": [
+            {
+              "start": 44,
+              "end": 49
+            }
+          ]
+        }
+      },
+      {
+        "id": "n3",
+        "label": "bench",
+        "attributes": []
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "subject": "n0",
+        "predicate": "feeding",
+        "object": "n1",
+        "confidence": 0.95
+      },
+      {
+        "id": "e1",
+        "subject": "n0",
+        "predicate": "standing near",
+        "object": "n2",
+        "confidence": 0.8
+      },
+      {
+        "id": "e2",
+        "subject": "n0",
+        "predicate": "sitting on",
+        "object": "n3",
+        "confidence": 0.6
+      }
+    ]
+  },
+  {
+    "meta": {
+      "schema_version": "0.1",
+      "modality": "video",
+      "model": "demo-model",
+      "pipeline": []
+    },
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "girl",
+        "attributes": [
+          "young"
+        ],
+        "grounding": {
+          "type": "video_track",
+          "time_range": [
+            0.0,
+            9.0
+          ],
+          "track": [
+            {
+              "frame": 0,
+              "time": 0.0,
+              "bbox": [
+                100,
+                80,
+                60,
+                160
+              ]
+            },
+            {
+              "frame": 2,
+              "time": 2.0,
+              "bbox": [
+                108,
+                84,
+                60,
+                160
+              ]
+            },
+            {
+              "frame": 4,
+              "time": 4.0,
+              "bbox": [
+                100,
+                88,
+                60,
+                160
+              ]
+            },
+            {
+              "frame": 6,
+              "time": 6.0,
+              "bbox": [
+                108,
+                92,
+                60,
+                160
+              ]
+            },
+            {
+              "frame": 8,
+              "time": 8.0,
+              "bbox": [
+                100,
+                96,
+                60,
+                160
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "n1",
+        "label": "dog",
+        "attributes": [
+          "brown"
+        ],
+        "grounding": {
+          "type": "video_track",
+          "time_range": [
+            1.0,
+            9.0
+          ],
+          "track": [
+            {
+              "frame": 2,
+              "time": 2.0,
+              "bbox": [
+                228,
+                160,
+                80,
+                70
+              ]
+            },
+            {
+              "frame": 4,
+              "time": 4.0,
+              "bbox": [
+                228,
+                160,
+                80,
+                70
+              ]
+            },
+            {
+              "frame": 6,
+              "time": 6.0,
+              "bbox": [
+                228,
+                160,
+                80,
+                70
+              ]
+            },
+            {
+              "frame": 8,
+              "time": 8.0,
+              "bbox": [
+                228,
+                160,
+                80,
+                70
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "n2",
+        "label": "ball",
+        "attributes": [
+          "red"
+        ],
+        "grounding": {
+          "type": "video_track",
+          "time_range": [
+            2.0,
+            9.0
+          ],
+          "track": [
+            {
+              "frame": 2,
+              "time": 2.0,
+              "bbox": [
+                158,
+                140,
+                30,
+                30
+              ]
+            },
+            {
+              "frame": 4,
+              "time": 4.0,
+              "bbox": [
+                158,
+                140,
+                30,
+                30
+              ]
+            },
+            {
+              "frame": 6,
+              "time": 6.0,
+              "bbox": [
+                158,
+                140,
+                30,
+                30
+              ]
+            },
+            {
+              "frame": 8,
+              "time": 8.0,
+              "bbox": [
+                158,
+                140,
+                30,
+                30
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "subject": "n0",
+        "predicate": "carrying",
+        "object": "n2",
+        "time_range": [
+          2.5,
+          5.5
+        ]
+      },
+      {
+        "id": "e1",
+        "subject": "n0",
+        "predicate": "throwing",
+        "object": "n2",
+        "time_range": [
+          5.5,
+          6.5
+        ]
+      },
+      {
+        "id": "e2",
+        "subject": "n1",
+        "predicate": "chasing",
+        "object": "n2",
+        "time_range": [
+          6.0,
+          9.0
+        ]
+      }
+    ]
+  }
+]

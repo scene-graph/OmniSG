@@ -1,0 +1,19 @@
+# Tested target: Python 3.10, CUDA 12.8 wheels for torch.
+# Do not upgrade the existing SAM3 environment to install this evaluator.
+# torch wheel: https://download.pytorch.org/whl/cu128
+torch==2.7.1+cu128
+transformers==5.16.1
+huggingface-hub==1.30.0
+numpy==2.2.6
+pillow==12.3.0
+tokenizers==0.23.2
+safetensors==0.8.0
+# Needed only to decode video frames not already saved as keyframes:
+opencv-python-headless==5.0.0.93
+# Existing runtime dependencies affecting processor and project imports:
+torchvision==0.22.1+cu128
+pydantic==2.13.5
+pyyaml==6.0.3
+
+# Offline evaluation plots (installed version is recorded in experiment report):
+matplotlib==3.10.9

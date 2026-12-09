@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图像场景图标注</title>
+<style>
+:root{--bg:#f5f6f8;--panel:#fff;--ink:#1d2330;--muted:#667085;--line:#e2e5ea;--hover:#eef2f7;--sel:#e3ecfd;--accent:#2563eb;
+  --ok:#16a34a;--bad:#dc2626;--mid:#d97706;--unk:#7c8597;--subj:#2563eb;--obj:#ea580c;--cur:#16a34a}
+@media (prefers-color-scheme: dark){:root{--bg:#13161b;--panel:#1b1f26;--ink:#e6e8ec;--muted:#98a2b3;--line:#2c323b;--hover:#232832;--sel:#1d2a42;--accent:#60a5fa;
+  --ok:#22c55e;--bad:#f87171;--mid:#fbbf24;--unk:#98a2b3;--subj:#60a5fa;--obj:#fb923c;--cur:#22c55e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0 8px 0 0;font-weight:600}
+select,button,input,textarea{font:inherit;color:inherit}
+select,button{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover{background:var(--hover)} button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.prog{display:flex;align-items:center;gap:8px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pbar{width:140px;height:7px;background:var(--line);border-radius:4px;overflow:hidden}.pbar span{display:block;height:100%;background:var(--ok)}
+.spacer{flex:1}
+.warn{background:#fef3c7;color:#92400e;padding:6px 14px;font-size:13px}
+@media (prefers-color-scheme: dark){.warn{background:#3a2d0b;color:#fcd34d}}
+.wrap{display:grid;grid-template-columns:190px minmax(0,1fr) 400px;height:calc(100vh - 52px)}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow:auto}
+.im{padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.im:hover{background:var(--hover)}.im.on{background:var(--sel)}.im .c{color:var(--muted);font-size:12px}.im.done .c{color:var(--ok)}
+.center{padding:10px;overflow:auto;min-width:0}
+canvas{max-width:100%;max-height:calc(100vh - 120px);display:block;margin:0 auto;border-radius:6px;background:#000}
+.cbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;color:var(--muted);font-size:13px;margin:8px 0}
+.cbar label{display:flex;gap:4px;align-items:center;cursor:pointer}
+.right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.items{overflow:auto;flex:1;min-height:120px;border-bottom:1px solid var(--line)}
+.it{padding:5px 10px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.it:hover{background:var(--hover)}.it.on{background:var(--sel)}
+.dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none;background:var(--line)}
+.dot.full{background:var(--ok)}.dot.part{background:var(--mid)}
+.it .id{color:var(--muted);font-variant-numeric:tabular-nums;min-width:44px}
+.form{padding:10px 12px;overflow:auto;max-height:58%}
+.form h3{margin:0 0 4px;font-size:15px}
+.meta{color:var(--muted);font-size:12px;margin-bottom:8px}
+.field{margin:8px 0}
+.field .fn{font-size:12px;color:var(--muted);margin-bottom:3px}
+.field .fn b{color:var(--ink);font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:5px}
+.opt{padding:3px 9px;border-radius:14px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:13px}
+.opt.on.pos{background:var(--ok);border-color:var(--ok);color:#fff}.opt.on.neg{background:var(--bad);border-color:var(--bad);color:#fff}
+.opt.on.mid{background:var(--mid);border-color:var(--mid);color:#fff}.opt.on.unk{background:var(--unk);border-color:var(--unk);color:#fff}
+textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:5px}
+.keys{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;background:var(--bg)}
+dialog{max-width:760px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+dialog h2{font-size:16px;margin-top:0} dialog li{margin:3px 0}
+@media (max-width:1100px){.wrap{grid-template-columns:150px minmax(0,1fr);height:auto}.right{grid-column:1/-1;border-left:0}.form{max-height:none}}
+@media (max-width:700px){.wrap{grid-template-columns:1fr}aside{max-height:160px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>图像场景图标注</h1>
+  <select id="cond"></select>
+  <span class="seg"><button data-mode="node" class="on">节点</button><button data-mode="rel">关系</button></span>
+  <span class="prog"><span class="pbar"><span id="pfill"></span></span><span id="ptext"></span></span>
+  <span class="spacer"></span>
+  <button id="help">标注说明</button>
+  <button id="imp">导入 CSV</button><input type="file" id="file" accept=".csv" hidden>
+  <button id="exp" class="primary">导出当前 CSV</button>
+  <button id="expall">导出全部</button>
+</header>
+<div class="warn" id="warn" hidden></div>
+<div class="wrap">
+  <aside id="imgs"></aside>
+  <div class="center">
+    <div class="cbar">
+      <label><input type="checkbox" id="others" checked>显示同图其他节点（细线）</label>
+      <label><input type="checkbox" id="mask" checked>显示掩码（若有）</label>
+      <span id="imginfo"></span>
+    </div>
+    <canvas id="cv"></canvas>
+  </div>
+  <div class="right">
+    <div class="items" id="items"></div>
+    <div class="form" id="form"></div>
+  </div>
+</div>
+<dialog id="dlg">
+  <h2>标注说明（与 node-first 50 图的标注完全相同）</h2>
+  <p>只评价已有预测，不补标遗漏物体或关系，也没有 GT。请先看整张图，再逐条判断；拿不准时选 uncertain，不要强行判错。框为原图像素 [左, 上, 右, 下]。</p>
+  <h3>节点（前三项必填）</h3>
+  <ul>
+    <li><b>refined_bbox_quality</b>：correct 覆盖目标可见范围且基本贴合；partial 只覆盖部分或含明显多余区域但仍可定位；incorrect 框错或指向其他区域；uncertain 无法判断或没有框。不因合理遮挡要求框包含看不见的部分。</li>
+    <li><b>existence</b>：yes 图中可确认有该目标；no 可确认没有；uncertain 信息不足或无框。</li>
+    <li><b>category_correctness</b>：correct 类别与标签一致（合理同义词算对）；incorrect 可确认不一致；uncertain 无法判断。</li>
+    <li><b>instance_identity</b>（可留空）：correct 指向独立可辨认实例；wrong_instance 指向明显不同的实例；duplicate 同图其他节点已指向同一实例（在备注写另一个节点 ID）。不要因为框重叠就判 duplicate；证据不足留空并写备注。</li>
+    <li>无框节点：bbox 填 uncertain；existence、category 仅在可判断时填写，否则 uncertain；instance 留空。</li>
+  </ul>
+  <h3>关系（6 项判断必填，备注可选）</h3>
+  <ul>
+    <li>方向为 主体 → 谓语 → 客体。主体蓝框，客体橙框，箭头从主体指向客体。</li>
+    <li><b>subject / object_correctness</b>：该标签和框所指目标能否作为此关系的主体 / 客体。</li>
+    <li><b>predicate_correctness</b>：谓语是否描述了指定主体与客体之间可见的关系；同义表述不算错。</li>
+    <li><b>direction_correctness</b>：主体到客体的方向是否成立；对称关系也按实际谓语判断。</li>
+    <li><b>visual_evidence</b>：sufficient / insufficient / ambiguous，图像是否足以支撑判断。</li>
+    <li><b>overall_validity</b>：能确认整条关系成立为 valid；能确认某必要部分不成立为 invalid；信息不足为 uncertain。</li>
+  </ul>
+  <h3>操作</h3>
+  <ul>
+    <li>点选项即可填写；<kbd>Enter</kbd> 把当前条目<b>尚未填写</b>的字段填成默认正向值（correct / yes / valid / sufficient）并跳到下一条，已填的不会被改动。</li>
+    <li><kbd>↓</kbd>/<kbd>↑</kbd> 或 <kbd>J</kbd>/<kbd>K</kbd> 下一条 / 上一条，<kbd>→</kbd>/<kbd>←</kbd> 下一张 / 上一张图。</li>
+    <li>标注自动保存在本浏览器（同一台电脑、同一浏览器、同一文件路径下再次打开会继续）。<b>请定期点"导出"保存 CSV</b>：清除浏览器数据或换浏览器会丢失未导出的标注。可用"导入 CSV"恢复进度。</li>
+  </ul>
+  <form method="dialog"><button class="primary">知道了</button></form>
+</dialog>
+<script src="data.js"></script>
+<script>
+const A = window.ANN;
+const F = {
+  node: [
+    {k:'refined_bbox_quality', n:'框质量', o:['correct','partial','incorrect','uncertain'], req:true},
+    {k:'existence', n:'目标存在', o:['yes','no','uncertain'], req:true},
+    {k:'category_correctness', n:'类别正确', o:['correct','incorrect','uncertain'], req:true},
+    {k:'instance_identity', n:'实例身份（可留空）', o:['correct','wrong_instance','duplicate'], req:false},
+  ],
+  rel: [
+    {k:'subject_correctness', n:'主体', o:['correct','incorrect','uncertain'], req:true},
+    {k:'object_correctness', n:'客体', o:['correct','incorrect','uncertain'], req:true},
+    {k:'predicate_correctness', n:'谓语', o:['correct','incorrect','uncertain'], req:true},
+    {k:'direction_correctness', n:'方向', o:['correct','incorrect','uncertain'], req:true},
+    {k:'visual_evidence', n:'视觉证据', o:['sufficient','insufficient','ambiguous'], req:true},
+    {k:'overall_validity', n:'整体是否成立', o:['valid','invalid','uncertain'], req:true},
+  ]
+};
+const DEFAULT = {refined_bbox_quality:'correct', existence:'yes', category_correctness:'correct', instance_identity:'correct',
+  subject_correctness:'correct', object_correctness:'correct', predicate_correctness:'correct', direction_correctness:'correct',
+  visual_evidence:'sufficient', overall_validity:'valid'};
+const TONE = v => ({correct:'pos',yes:'pos',valid:'pos',sufficient:'pos', partial:'mid',insufficient:'mid',ambiguous:'mid',
+  incorrect:'neg',no:'neg',invalid:'neg',wrong_instance:'neg',duplicate:'neg'}[v] || 'unk');
+const S = {c:0, mode:'node', i:0, j:0, store:{}, img:new Image(), maskCache:new Map()};
+let storageOK = true;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+
+/* ---------- storage ---------- */
+const skey = (c, m) => `ann:${A.package}:${A.conditions[c].key}:${m}`;
+function load(c, m){ const k = skey(c,m); if(S.store[k]) return S.store[k];
+  let v = {}; try { v = JSON.parse(localStorage.getItem(k) || '{}'); } catch(e){ storageOK = false; } S.store[k] = v; return v; }
+function save(c, m){ try { localStorage.setItem(skey(c,m), JSON.stringify(S.store[skey(c,m)])); } catch(e){ storageOK = false; warn(); } }
+function warn(){ const w = document.getElementById('warn'); if(!storageOK){ w.hidden = false; w.textContent = '浏览器无法自动保存（可能是隐私模式或禁用了站点数据）。请务必经常点"导出当前 CSV"，关闭页面前一定要导出。'; } }
+
+/* ---------- data helpers ---------- */
+const cond = () => A.conditions[S.c];
+const image = () => cond().images[S.i];
+const items = (im = image(), m = S.mode) => m === 'node' ? im.nodes : im.edges;
+const ikey = (im, it, m = S.mode) => m === 'node' ? `${im.id}/${it.id}` : it.key;
+function state(im, it, m = S.mode){ return load(S.c, m)[ikey(im, it, m)] || {}; }
+function status(im, it, m = S.mode){ const s = state(im, it, m); const req = F[m].filter(f => f.req);
+  const n = req.filter(f => s[f.k]).length; return n === req.length ? 'full' : (n || Object.keys(s).some(k => s[k]) ? 'part' : ''); }
+function setVal(field, val){ const im = image(), it = items()[S.j]; const st = load(S.c, S.mode); const k = ikey(im, it);
+  st[k] = Object.assign({}, st[k]); if(st[k][field] === val) delete st[k][field]; else st[k][field] = val; save(S.c, S.mode); }
+function counts(c = S.c, m = S.mode){ let done = 0, tot = 0; const C = A.conditions[c];
+  const prev = S.c; S.c = c; for(const im of C.images) for(const it of (m==='node'?im.nodes:im.edges)){ tot++; if(status(im,it,m)==='full') done++; } S.c = prev; return [done, tot]; }
+
+/* ---------- masks ---------- */
+function decodeCounts(s){ const out=[]; let p=0; while(p<s.length){ let x=0,k=0,c; do{ c=s.charCodeAt(p++)-48; x|=(c&0x1f)<<(5*k); k++; if(!(c&0x20)){ if(c&0x10) x|=-1<<(5*k); break; } }while(true); if(out.length>2) x+=out[out.length-2]; out.push(x); } return out; }
+function hex(c){ c=c.replace('#',''); if(c.length===3) c=[...c].map(x=>x+x).join(''); return [0,2,4].map(i=>parseInt(c.slice(i,i+2),16)); }
+function maskCanvas(rle, color){ const key = rle+color; if(S.maskCache.has(key)) return S.maskCache.get(key);
+  const i = rle.indexOf(':'); const [h,w] = rle.slice(0,i).split('x').map(Number); const counts = decodeCounts(rle.slice(i+1));
+  const c = document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'); const d=g.createImageData(w,h); const [r,gg,b]=hex(color);
+  let pos=0,val=false; for(const n of counts){ if(val) for(let q=pos;q<pos+n;q++){ const y=q%h,x=(q/h)|0,o=(y*w+x)*4; d.data[o]=r;d.data[o+1]=gg;d.data[o+2]=b;d.data[o+3]=100; } pos+=n; val=!val; }
+  g.putImageData(d,0,0); S.maskCache.set(key,c); return c; }
+
+/* ---------- drawing ---------- */
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+function rect(b, color, lw, dash){ if(!b) return; ctx.save(); ctx.strokeStyle=color; ctx.lineWidth=lw; if(dash) ctx.setLineDash([lw*3,lw*2]); ctx.strokeRect(b[0],b[1],b[2]-b[0],b[3]-b[1]); ctx.restore(); }
+function tag(b, text, color, lw){ if(!b) return; const fs=Math.max(12, lw*5); ctx.font=`600 ${fs}px system-ui,sans-serif`; const w=ctx.measureText(text).width+8;
+  const y = b[1] - fs - 4 >= 0 ? b[1] : b[3] + fs + 4; ctx.fillStyle=color; ctx.fillRect(b[0], y-fs-4, w, fs+5); ctx.fillStyle='#fff'; ctx.fillText(text, b[0]+4, y-4); }
+function arrow(a, b, color, lw){ if(!a||!b) return; const p=[(a[0]+a[2])/2,(a[1]+a[3])/2], q=[(b[0]+b[2])/2,(b[1]+b[3])/2]; const ang=Math.atan2(q[1]-p[1],q[0]-p[0]), L=lw*6;
+  ctx.save(); ctx.strokeStyle=color; ctx.fillStyle=color; ctx.lineWidth=lw; ctx.beginPath(); ctx.moveTo(p[0],p[1]); ctx.lineTo(q[0],q[1]); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(q[0],q[1]); ctx.lineTo(q[0]-L*Math.cos(ang-0.4),q[1]-L*Math.sin(ang-0.4)); ctx.lineTo(q[0]-L*Math.cos(ang+0.4),q[1]-L*Math.sin(ang+0.4)); ctx.closePath(); ctx.fill(); ctx.restore(); }
+function draw(){ const im = image(); if(!S.img.complete || !S.img.naturalWidth) return;
+  cv.width = S.img.naturalWidth; cv.height = S.img.naturalHeight; ctx.drawImage(S.img,0,0);
+  const lw = Math.max(2, Math.round(cv.width/250)); const showMask = document.getElementById('mask').checked, others = document.getElementById('others').checked;
+  const byId = Object.fromEntries(im.nodes.map(n => [n.id, n]));
+  if(S.mode === 'node'){ const cur = im.nodes[S.j];
+    if(others) im.nodes.forEach(n => { if(n !== cur) rect(n.box, 'rgba(255,255,255,0.75)', Math.max(1, lw/2), true); });
+    if(cur){ if(showMask && cur.mask) ctx.drawImage(maskCanvas(cur.mask, css('--cur')),0,0); rect(cur.box, css('--cur'), lw); tag(cur.box, `${cur.id} ${cur.label}`, css('--cur'), lw); }
+  } else { const e = im.edges[S.j]; if(!e) return; const s = byId[e.s], o = byId[e.o];
+    if(others) im.nodes.forEach(n => { if(n !== s && n !== o) rect(n.box, 'rgba(255,255,255,0.6)', Math.max(1, lw/2), true); });
+    if(showMask){ if(s && s.mask) ctx.drawImage(maskCanvas(s.mask, css('--subj')),0,0); if(o && o.mask) ctx.drawImage(maskCanvas(o.mask, css('--obj')),0,0); }
+    if(o) rect(o.box, css('--obj'), lw); if(s) rect(s.box, css('--subj'), lw); arrow(s && s.box, o && o.box, '#fff', lw*0.8);
+    if(s) tag(s.box, `主体 ${s.label}`, css('--subj'), lw); if(o) tag(o.box, `客体 ${o.label}`, css('--obj'), lw); }
+}
+
+/* ---------- panels ---------- */
+function renderHeader(){ const [d,t] = counts(); document.getElementById('pfill').style.width = (t? 100*d/t : 0)+'%';
+  document.getElementById('ptext').textContent = `${S.mode==='node'?'节点':'关系'} ${d} / ${t}`; }
+function renderImgs(){ const m = S.mode;
+  document.getElementById('imgs').innerHTML = cond().images.map((im,k) => { const its = items(im, m); const d = its.filter(it => status(im,it,m)==='full').length;
+    return `<div class="im ${k===S.i?'on':''} ${its.length&&d===its.length?'done':''}" data-k="${k}"><span>${im.id}</span><span class="c">${d}/${its.length}</span></div>`; }).join('');
+  document.querySelectorAll('.im').forEach(e => e.onclick = () => goImg(+e.dataset.k)); }
+function label(im, it){ if(S.mode==='node') return `${esc(it.label)}`; const b = Object.fromEntries(im.nodes.map(n=>[n.id,n.label]));
+  return `${esc(b[it.s]||it.s)} <b>—${esc(it.p)}→</b> ${esc(b[it.o]||it.o)}`; }
+function renderItems(){ const im = image();
+  document.getElementById('items').innerHTML = items().map((it,k) => `<div class="it ${k===S.j?'on':''}" data-k="${k}"><span class="dot ${status(im,it)}"></span><span class="id">${it.id}</span><span>${label(im,it)}</span></div>`).join('') || '<div class="it">本图没有待标条目</div>';
+  document.querySelectorAll('.it[data-k]').forEach(e => e.onclick = () => { S.j = +e.dataset.k; refresh(); });
+  const on = document.querySelector('.it.on'); if(on) on.scrollIntoView({block:'nearest'}); }
+function renderForm(){ const im = image(), it = items()[S.j], el = document.getElementById('form');
+  if(!it){ el.innerHTML = '<div class="meta">本图没有待标条目，按 → 去下一张。</div>'; return; }
+  const st = state(im, it); let head;
+  if(S.mode==='node') head = `<h3>${it.id} · ${esc(it.label)}</h3><div class="meta">${it.raw && it.raw!==it.label?`原始标签：${esc(it.raw)} · `:''}${it.expr?`描述：${esc(it.expr)} · `:''}${it.attrs.length?`属性：${esc(it.attrs.join('、'))}`:''}${it.box?'':' · <b>没有预测框</b>'}</div>`;
+  else { const b = Object.fromEntries(im.nodes.map(n=>[n.id,n])); const s=b[it.s], o=b[it.o];
+    head = `<h3>${label(im,it)}</h3><div class="meta">${it.id} · 主体 ${it.s}${s&&!s.box?'（无框）':''} · 客体 ${it.o}${o&&!o.box?'（无框）':''}</div>`; }
+  el.innerHTML = head + F[S.mode].map(f => `<div class="field"><div class="fn"><b>${f.k}</b> ${f.n}</div><div class="opts">${f.o.map(v =>
+    `<span class="opt ${st[f.k]===v?'on '+TONE(v):''}" data-f="${f.k}" data-v="${v}">${v}</span>`).join('')}</div></div>`).join('') +
+    `<div class="field"><div class="fn"><b>notes</b> 备注${S.mode==='node'?'（duplicate 时写另一个节点 ID）':''}</div><textarea id="notes">${esc(st.notes||'')}</textarea></div>
+     <div class="keys"><kbd>Enter</kbd> 未填字段填默认正向值并下一条 · <kbd>↓</kbd><kbd>↑</kbd> 条目 · <kbd>→</kbd><kbd>←</kbd> 图片</div>`;
+  el.querySelectorAll('.opt').forEach(o => o.onclick = () => { setVal(o.dataset.f, o.dataset.v); refreshLight(); });
+  const t = document.getElementById('notes'); t.oninput = () => { const st2 = load(S.c,S.mode), k = ikey(im,it); st2[k] = Object.assign({}, st2[k], {notes: t.value}); if(!t.value) delete st2[k].notes; save(S.c,S.mode); }; }
+function refreshLight(){ renderForm(); renderItems(); renderImgs(); renderHeader(); }
+function refresh(){ renderImgs(); renderItems(); renderForm(); renderHeader(); draw();
+  const im = image(); document.getElementById('imginfo').textContent = `${cond().title} · 图 ${S.i+1}/${cond().images.length} · ${im.id} · ${im.nodes.length} 节点 ${im.edges.length} 关系`; }
+function goImg(k){ S.i = k; S.j = 0; S.img.onload = draw; S.img.src = `images/${image().id}.jpg`; refresh(); }
+function step(d){ const n = items().length; if(S.j + d >= 0 && S.j + d < n){ S.j += d; refresh(); return; }
+  const k = S.i + (d > 0 ? 1 : -1); if(k >= 0 && k < cond().images.length){ goImg(k); if(d < 0){ S.j = Math.max(0, items().length - 1); refresh(); } } }
+function quick(){ const im = image(), it = items()[S.j]; if(!it) return step(1); const st = load(S.c,S.mode), k = ikey(im,it); st[k] = Object.assign({}, st[k]);
+  for(const f of F[S.mode]) if(!st[k][f.k]) st[k][f.k] = DEFAULT[f.k]; save(S.c,S.mode); step(1); }
+
+/* ---------- CSV ---------- */
+function csvEsc(v){ v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
+function buildCSV(c, m){ const C = A.conditions[c], st = load(c, m), rows = [];
+  if(m === 'node'){ rows.push(A.node_cols); for(const im of C.images) for(const n of im.nodes){ const s = st[`${im.id}/${n.id}`] || {}; rows.push([im.id, n.id, s.refined_bbox_quality, s.existence, s.category_correctness, s.instance_identity, s.notes]); } }
+  else { rows.push(A.rel_cols); for(const im of C.images) for(const e of im.edges){ const s = st[e.key] || {}; rows.push([e.key, im.id, e.id, s.subject_correctness, s.object_correctness, s.predicate_correctness, s.direction_correctness, s.visual_evidence, s.overall_validity, s.notes]); } }
+  return '﻿' + rows.map(r => r.map(csvEsc).join(',')).join('\r\n') + '\r\n'; }
+function download(name, text){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'text/csv;charset=utf-8'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+const fname = (c, m) => `${A.conditions[c].key}_${m==='node'?'node':'relation'}_annotations_completed.csv`;
+function parseCSV(text){ text = text.replace(/^﻿/, ''); const rows = []; let row = [], f = '', q = false;
+  for(let i = 0; i < text.length; i++){ const ch = text[i];
+    if(q){ if(ch === '"'){ if(text[i+1] === '"'){ f += '"'; i++; } else q = false; } else f += ch; }
+    else if(ch === '"') q = true; else if(ch === ','){ row.push(f); f = ''; } else if(ch === '\n' || ch === '\r'){ if(ch === '\r' && text[i+1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += ch; }
+  if(f || row.length){ row.push(f); rows.push(row); } return rows.filter(r => r.length > 1 || r[0]); }
+function importCSV(text, name){ const rows = parseCSV(text); const h = rows.shift(); if(!h) return alert('空文件');
+  const m = h[0] === 'annotation_key' ? 'rel' : h[0] === 'image_id' && h[1] === 'node_id' ? 'node' : null; if(!m) return alert('无法识别的表头：' + h.join(','));
+  let c = A.conditions.findIndex(x => name.startsWith(x.key + '_')); if(c < 0) c = S.c;
+  if(!confirm(`把 ${name} 导入到「${A.conditions[c].title}」的${m==='node'?'节点':'关系'}标注？\n文件中有值的字段会覆盖浏览器里的同名字段。`)) return;
+  const st = load(c, m); const valid = new Set(); for(const im of A.conditions[c].images) for(const it of (m==='node'?im.nodes:im.edges)) valid.add(m==='node'?`${im.id}/${it.id}`:it.key);
+  let n = 0, miss = 0; for(const r of rows){ const o = Object.fromEntries(h.map((k,i) => [k, r[i] || ''])); const k = m==='node' ? `${o.image_id}/${o.node_id}` : o.annotation_key;
+    if(!valid.has(k)){ miss++; continue; } const cur = Object.assign({}, st[k]); let any = false;
+    for(const f of [...F[m].map(x=>x.k), 'notes']) if(o[f]){ cur[f] = o[f]; any = true; } if(any){ st[k] = cur; n++; } }
+  save(c, m); S.c = c; S.mode = m; syncControls(); goImg(S.i); alert(`已导入 ${n} 条` + (miss ? `；${miss} 行的 ID 不属于此组，已跳过` : '')); }
+
+/* ---------- controls ---------- */
+function syncControls(){ document.getElementById('cond').value = S.c; document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode)); }
+document.getElementById('cond').innerHTML = A.conditions.map((c,k) => `<option value="${k}">${c.title}（${c.images.length} 图 · ${c.n_nodes} 节点 · ${c.n_edges} 关系）</option>`).join('');
+document.getElementById('cond').onchange = e => { S.c = +e.target.value; goImg(0); };
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; S.j = 0; syncControls(); refresh(); });
+document.getElementById('others').onchange = draw; document.getElementById('mask').onchange = draw;
+document.getElementById('help').onclick = () => document.getElementById('dlg').showModal();
+document.getElementById('exp').onclick = () => download(fname(S.c, S.mode), buildCSV(S.c, S.mode));
+document.getElementById('expall').onclick = () => { let t = 0; A.conditions.forEach((_,c) => ['node','rel'].forEach(m => setTimeout(() => download(fname(c,m), buildCSV(c,m)), 400 * t++))); };
+document.getElementById('imp').onclick = () => document.getElementById('file').click();
+document.getElementById('file').onchange = e => { const f = e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => importCSV(r.result, f.name); r.readAsText(f, 'utf-8'); e.target.value = ''; };
+document.addEventListener('keydown', e => { if(['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName) || document.getElementById('dlg').open) return;
+  if(e.key === 'Enter'){ e.preventDefault(); quick(); }
+  else if(e.key === 'ArrowDown' || e.key === 'j'){ e.preventDefault(); step(1); }
+  else if(e.key === 'ArrowUp' || e.key === 'k'){ e.preventDefault(); step(-1); }
+  else if(e.key === 'ArrowRight'){ if(S.i < cond().images.length - 1) goImg(S.i + 1); }
+  else if(e.key === 'ArrowLeft'){ if(S.i > 0) goImg(S.i - 1); } });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { S.maskCache.clear(); draw(); });
+try { localStorage.setItem('ann:probe', '1'); localStorage.removeItem('ann:probe'); } catch(e){ storageOK = false; } warn();
+syncControls(); goImg(0);
+</script>
+</body>
+</html>

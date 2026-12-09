@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniSG · API</title>
+<link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <a href="./" style="display:flex;align-items:center;gap:.7rem;text-decoration:none;color:inherit">
+      <svg class="mark" width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+        <g fill="none" stroke-width="11" stroke-linecap="round">
+          <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="var(--sp1)"/>
+          <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="var(--sp2)"/>
+          <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="var(--sp3)"/>
+          <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="var(--sp4)"/>
+        </g>
+        <g stroke="currentColor" stroke-width="4">
+          <line x1="60" y1="43" x2="44" y2="73"/><line x1="60" y1="43" x2="77" y2="69"/><line x1="44" y1="73" x2="77" y2="69"/>
+        </g>
+        <g fill="currentColor">
+          <circle cx="60" cy="43" r="8"/><circle cx="44" cy="73" r="8"/><circle cx="77" cy="69" r="8"/>
+        </g>
+      </svg>
+      <div class="brand-text">
+        <div class="wordmark">Omni<span class="sg">SG</span></div>
+        <div class="tagline">install · CLI · SDK · config</div>
+      </div>
+    </a>
+  </div>
+  <div class="top-right">
+    <a class="nav-link" href="./">&larr; Parse</a>
+    <a class="nav-link" href="eval.html">Evaluation</a>
+    <span class="badge">API · DOCS</span>
+  </div>
+</header>
+
+<main>
+  <!-- Install -->
+  <section class="card">
+    <div class="card-head"><span class="card-title">1 · Install</span>
+      <span class="hint">conda environment + pip editable install; the text pipeline only needs an API key, local segmentation needs the [image] extras and weights</span></div>
+    <pre class="doc-code"># Environment (Python 3.10+)
+conda create -n omnisg python=3.10 && conda activate omnisg
+pip install -e ".[image]"        # [image] = torch/transformers (local SAM segmentation); skip for text-only
+
+# Model keys: copy the template and fill it in (.env is loaded automatically)
+cp .env.example .env             # OPENAI_API_KEY / DASHSCOPE_API_KEY / HF_TOKEN
+
+# Local segmentation weights (optional, as needed)
+omnisg models download sam2      # SAM 2.1 → checkpoints/sam2/ (~1.7GB)
+omnisg models download sam3      # SAM 3   → checkpoints/sam3/ (~6.4GB, accept the license on HF + HF_TOKEN)
+
+# Start the Web demo
+omnisg serve                     # → http://127.0.0.1:8230</pre>
+  </section>
+
+  <!-- CLI -->
+  <section class="card">
+    <div class="card-head"><span class="card-title">2 · CLI commands</span>
+      <span class="hint">Every capability works without the web UI; Web and CLI are driven by the same implementation, so numbers match</span></div>
+    <table class="rtable">
+      <tr><th>Command</th><th>Purpose</th></tr>
+      <tr><td class="mono">omnisg parse &lt;input&gt;</td><td>Parse text/images/videos/point clouds into scene graph JSON</td></tr>
+      <tr><td class="mono">omnisg eval &lt;pred&gt; &lt;gt&gt;</td><td>Evaluation (four protocols × R@K / No Graph Constraint / Mean Recall / Top@K Acc + other metrics)</td></tr>
+      <tr><td class="mono">omnisg serve</td><td>Start the Web demo (--port, default 8230)</td></tr>
+      <tr><td class="mono">omnisg models</td><td>List the model registry (keys shown masked)</td></tr>
+      <tr><td class="mono">omnisg models download</td><td>Download local segmentation weights (sam2 / sam3)</td></tr>
+      <tr><td class="mono">omnisg config</td><td>Configure model API key / base_url / test connectivity</td></tr>
+    </table>
+    <pre class="doc-code"># Parse --------------------------------------------------------------
+omnisg parse "A young girl is feeding pigeons in the park." --model gpt-4o
+omnisg parse photo.jpg -o out.json --model qwen2.5-vl-72b     # image → scene graph
+omnisg parse notes.txt --config my.yaml                       # use a specific config file
+#   --model    name from the model registry (configs/models.yaml)
+#   --modality set the modality manually (auto-detected by default)
+#   -o         output JSON path (prints to stdout by default)
+
+# Evaluation ----------------------------------------------------------
+omnisg eval pred.json gt.json                                 # default: all protocols × all metrics
+omnisg eval pred.json gt.json --protocols sgdet,predcls --ks 10,50
+omnisg eval pred.json gt.json --match closed --vocab vocab.json --iou 0.5
+omnisg eval pred.json gt.json --report report.md              # .json/.md/.csv by extension
+#   --protocols        sgdet,sgcls,predcls,phrase (all by default)
+#   --triplet-metrics  recall,ng_recall,mean_recall,topk_accuracy
+#   --other-metrics    predicate,nodes,grounding
+#   --match            closed | exact | synset | soft
+#   --ks / --iou       K values for Recall@K / IoU threshold for localization protocols
+#   --vocab            closed-vocab vocabulary {"labels": [...], "predicates": [...]}
+
+# Model config --------------------------------------------------------
+omnisg config                                                 # show status of all models
+omnisg config gpt-4o --key sk-xxx --test                      # set the API key and test connectivity
+omnisg config gpt-4o --base-url https://my-proxy.com/v1       # third-party proxy / local endpoint</pre>
+  </section>
+
+  <!-- SDK -->
+  <section class="card">
+    <div class="card-head"><span class="card-title">3 · Python SDK</span>
+      <span class="hint">Calls the core directly without HTTP; suited for batch processing and downstream integration</span></div>
+    <pre class="doc-code">from omnisg import parse
+
+# Parse: auto-detects the modality, auto-orchestrates the pipeline
+graph = parse("A young girl is feeding pigeons in the park.", model="gpt-4o")
+graph = parse("photo.jpg", model="qwen2.5-vl-72b")
+graph = parse("photo.jpg", config={"operators": {"image": {"ground": "sam3_cascade"}}})
+
+graph.nodes, graph.edges          # pydantic objects, structured access
+graph.to_json("out.json")         # unified SceneGraph JSON (shared by evaluation/frontend)
+
+# Evaluation: same implementation as Web / CLI
+from omnisg.eval import evaluate, report_to_markdown
+report = evaluate("pred.json", "gt.json",
+                  protocols=["sgdet", "predcls"],   # or "all"
+                  match="synset", ks=[20, 50, 100], iou_threshold=0.5)
+print(report["protocols"]["sgdet"]["recall"]["50"])
+print(report_to_markdown(report))
+
+# Dataset conversion: GQA → unified format (write one converter per dataset, same pattern)
+from omnisg.eval.converters import gqa_to_graphs
+ids, graphs = gqa_to_graphs("datasets/GQA/val_sceneGraphs.json", sample=30)</pre>
+  </section>
+
+  <!-- Model selection -->
+  <section class="card">
+    <div class="card-head"><span class="card-title">4 · Choosing a model (CLI &amp; SDK)</span>
+      <span class="hint">One registry serves the web dropdown, the CLI and the SDK — a model registered once is addressable by name everywhere</span></div>
+    <pre class="doc-code"># Where models come from: configs/models.yaml (built-ins) + models added in the
+# web ⚙ API panel ("+ Add model", persisted to configs/models.local.yaml).
+# List every registered model (JSON: name / capabilities / default):
+omnisg models
+#   [{"name": "gpt-4o",        "capabilities": ["text", "vision"], "default": false},
+#    {"name": "qwen-vl-local", "capabilities": ["text", "vision"], "default": false},
+#    {"name": "mock",          "capabilities": ["text", "vision"], "default": true}]
+# Key/base_url status per model: omnisg config
+
+# CLI: pick a model with --model <registry name>; omit it to use the registry's
+# `default:` entry (mock out of the box — switch it once you have a real model)
+omnisg parse photo.jpg --model gpt-4o
+omnisg parse clip.mp4  --model qwen-vl-local        # local vLLM, same syntax
+omnisg parse scan.ply  --model qwen2.5-vl-72b
+
+# Verify a model resolves and the endpoint answers before a long job:
+omnisg config qwen-vl-local --test</pre>
+    <pre class="doc-code"># SDK: the same registry names, via the model= parameter
+from omnisg import parse
+
+graph = parse("photo.jpg", model="gpt-4o")          # cloud API
+graph = parse("clip.mp4",  model="qwen-vl-local")   # local vLLM / LMDeploy
+graph = parse("notes.txt")                          # no model= → registry default
+
+# Point at a different registry file entirely (e.g. per-project models):
+#   env  OMNISG_MODELS=/path/to/models.yaml, or
+#   parse(..., config={"registry": {...}})  with a full registry dict</pre>
+    <p class="hint" style="margin:0">Image / video / 3D pipelines require a model with <code>vision</code> capability; text-only models are rejected with a clear error. Evaluation (<code>omnisg eval</code>) never calls a model. To serve a local model, see the templates in <code>configs/models.yaml</code> and the "Local models" section of the README.</p>
+  </section>
+
+  <!-- Configuration reference -->
+  <section class="card">
+    <div class="card-head"><span class="card-title">5 · Configuration reference</span>
+      <span class="hint">Three files with distinct roles; all take effect hot (the next job uses the new values). Any key can also be passed per-call via <code>parse(config={...})</code> / <code>--config my.yaml</code></span></div>
+
+    <p><strong><code>configs/config.yaml</code> — pipeline behavior.</strong> Every key, its default, and how to set it:</p>
+
+    <p style="margin-bottom:.3rem"><em>Image pipeline</em></p>
+    <table class="rtable">
+      <tr><th>Key</th><th>Default</th><th>Meaning &amp; how to set</th></tr>
+      <tr><td class="mono">grounding_batch</td><td class="mono">false</td><td>Localization call mode. <code>false</code> = one VLM call per entity (accurate, 4-way parallel); <code>true</code> = one call for all entities (cheaper, boxes may bleed between entities). Keep <code>false</code> unless API cost matters more than accuracy.</td></tr>
+      <tr><td class="mono">refine_batch</td><td class="mono">false</td><td>Relation refinement call mode. <code>false</code> = per-pair close-up crops (one call per relation, precise); <code>true</code> = whole image + all relations in one call. Same trade-off as above.</td></tr>
+      <tr><td class="mono">operators.image.ground</td><td class="mono">sam3_cascade</td><td>Image grounding operator: <code>vlm_box_ground</code> (bbox only, no local model), <code>sam2_box_ground</code> (VLM point + SAM 2.1 fine mask), <code>sam3_cascade</code> (SAM 3 concept segmentation, best masks; gated weights). The web GROUNDING dropdown overrides this per job.</td></tr>
+    </table>
+
+    <p style="margin-bottom:.3rem"><em>Video pipeline (<code>video.*</code>)</em></p>
+    <table class="rtable">
+      <tr><th>Key</th><th>Default</th><th>Meaning &amp; how to set</th></tr>
+      <tr><td class="mono">ground</td><td class="mono">sam2</td><td>Track seeding backend: <code>vlm</code> = sparse keyframe boxes only (no local model, fast); <code>sam2</code> = VLM point+box prompts seed SAM 2 dense tracking; <code>sam3</code> = SAM 3 concept masks seed SAM 2 tracking (best seed quality — no point-prompt part/whole ambiguity).</td></tr>
+      <tr><td class="mono">max_frames</td><td class="mono">8</td><td>Keyframe budget. More keyframes = finer temporal resolution for relations, linearly more VLM calls. 8 suits clips ≤ 1 min; raise to 12–16 for longer or fast-changing videos.</td></tr>
+      <tr><td class="mono">sampling</td><td class="mono">adaptive</td><td><code>adaptive</code> places keyframes at equal quantiles of accumulated frame change (more frames where the scene changes); <code>uniform</code> = evenly spaced.</td></tr>
+      <tr><td class="mono">gap_tolerance</td><td class="mono">1</td><td>A relation missing from ≤ N intermediate keyframes (VLM misses) is bridged instead of splitting the time span. 0 = strict; 2 = very tolerant.</td></tr>
+      <tr><td class="mono">propagate_stride</td><td class="mono">1</td><td>SAM 2 tracks every Nth frame. The dominant cost knob: ~3–4 s per tracked frame on Apple MPS, so stride 3 cuts a 10-minute job to ~3 minutes with barely visible overlay difference at 5 fps footage. Auto-increased for long/high-res videos by a memory budget.</td></tr>
+      <tr><td class="mono">mask_stride</td><td class="mono">1</td><td>Store a mask every Nth tracked frame (bbox stored every frame). Raise to shrink result JSON for long videos.</td></tr>
+      <tr><td class="mono">no_propagation</td><td class="mono">unset</td><td>Set <code>true</code> to force sparse mode (equivalent to <code>ground: vlm</code>).</td></tr>
+    </table>
+
+    <p style="margin-bottom:.3rem"><em>3D point-cloud pipeline (<code>pointcloud.*</code>)</em></p>
+    <table class="rtable">
+      <tr><th>Key</th><th>Default</th><th>Meaning &amp; how to set</th></tr>
+      <tr><td class="mono">seg</td><td class="mono">auto</td><td>Instance segmentation backend: <code>gt</code> = per-vertex objectId annotations (3RScan; upper-bound mode), <code>sam3</code> = SAM 3 multi-view concept segmentation + cross-view fusion, <code>geometric</code> = floor slab + DBSCAN clustering (no model). <code>auto</code> picks gt &gt; sam3 &gt; geometric by availability.</td></tr>
+      <tr><td class="mono">label_source</td><td class="mono">vlm</td><td><code>vlm</code> = multi-view crop voting with the VLM; <code>hint</code> = take names straight from segmentation hints (GT labels / SAM3 concepts), skipping the VLM — for upper-bound studies and offline runs.</td></tr>
+      <tr><td class="mono">max_points</td><td class="mono">400000</td><td>Deterministic downsampling cap. Above it, triangle faces are dropped (viewer falls back to point rendering).</td></tr>
+      <tr><td class="mono">densify_points</td><td class="mono">250000</td><td>When the input has triangle faces, surface-sample up to this many points (solider virtual-view renders → better SAM3/VLM recognition).</td></tr>
+      <tr><td class="mono">ring_views / top_views</td><td class="mono">8 / 1</td><td>Virtual camera count: high-elevation ring + top-down. More views = better multi-view voting, more SAM3/VLM calls.</td></tr>
+      <tr><td class="mono">render_size</td><td class="mono">768</td><td>Virtual view resolution in pixels.</td></tr>
+      <tr><td class="mono">seg_views</td><td class="mono">5</td><td>How many views SAM 3 segments per concept (plus the top view).</td></tr>
+      <tr><td class="mono">sam3_score_threshold</td><td class="mono">0.35</td><td>SAM 3 instance score cut-off on rendered views (renders score lower than photos, hence looser than the image pipeline's 0.5).</td></tr>
+      <tr><td class="mono">label_votes</td><td class="mono">3</td><td>Views voting on each instance's name. 1 = cheapest, 3 = robust to occluded views.</td></tr>
+      <tr><td class="mono">close_by_dist</td><td class="mono">0.5</td><td>Max gap (m) for a <code>close by</code> edge between non-structural objects.</td></tr>
+      <tr><td class="mono">close_by_max_per_node</td><td class="mono">3</td><td>Keep only the N nearest <code>close by</code> neighbors per object (display gating). Raise / relax when evaluating against dense GT like 3DSSG.</td></tr>
+      <tr><td class="mono">comparatives</td><td class="mono">true</td><td>Emit bigger/smaller, higher/lower, left/right/front/behind between support siblings.</td></tr>
+      <tr><td class="mono">comparative_dist</td><td class="mono">1.5</td><td>Max horizontal distance (m) between siblings for comparative/directional edges.</td></tr>
+      <tr><td class="mono">semantic_relations</td><td class="mono">true</td><td>Let the VLM refine contact relations into 3DSSG semantic predicates (lying on / hanging on / leaning against…). One call per contact edge.</td></tr>
+      <tr><td class="mono">cluster_eps / cluster_min_points</td><td class="mono">auto / 20</td><td>Geometric-backend DBSCAN radius (defaults to ~1.2% of scene extent) and minimum cluster size.</td></tr>
+    </table>
+
+    <p style="margin-bottom:.3rem"><em>Local segmentation models (<code>sam2.*</code> / <code>sam3.*</code>)</em></p>
+    <table class="rtable">
+      <tr><th>Key</th><th>Default</th><th>Meaning &amp; how to set</th></tr>
+      <tr><td class="mono">device</td><td class="mono">auto</td><td><code>auto</code> = cuda &gt; mps &gt; cpu; force <code>cpu</code> if GPU memory is tight.</td></tr>
+      <tr><td class="mono">checkpoint_dir</td><td class="mono">checkpoints/sam2|sam3</td><td>Where <code>omnisg models download sam2|sam3</code> puts the weights. Point elsewhere for a shared cache.</td></tr>
+      <tr><td class="mono">sam3.score_threshold</td><td class="mono">0.5</td><td>Instance quality cut-off for image-pipeline SAM 3 segmentation.</td></tr>
+    </table>
+
+    <p><strong><code>configs/models.yaml</code> — model registry.</strong> Adding a model = adding one entry:</p>
+    <table class="rtable">
+      <tr><th>Field</th><th>Meaning &amp; how to set</th></tr>
+      <tr><td class="mono">name</td><td>Registry name shown in the MODEL dropdown and used by <code>--model</code>.</td></tr>
+      <tr><td class="mono">provider</td><td><code>openai</code> (any OpenAI-compatible endpoint: GPT, Qwen-VL, vLLM/LMDeploy, proxies) or <code>mock</code> (offline demo).</td></tr>
+      <tr><td class="mono">model_id</td><td>The model name sent on the wire (e.g. <code>gpt-4o</code>, <code>qwen2.5-vl-72b-instruct</code>).</td></tr>
+      <tr><td class="mono">base_url</td><td>Endpoint root, e.g. <code>https://api.openai.com/v1</code>, a proxy URL, or a <strong>local inference server</strong> (vLLM / LMDeploy / SGLang / Ollama all speak the OpenAI protocol): <code>http://localhost:8000/v1</code>. Local endpoints usually need no api_key — leave it out. Omit base_url to use the provider default.</td></tr>
+      <tr><td class="mono">api_key</td><td>Usually an env reference like <code>${OPENAI_API_KEY}</code> (resolved from <code>.env</code>); never put literal keys here.</td></tr>
+      <tr><td class="mono">capabilities</td><td><code>["text"]</code> or <code>["text", "vision"]</code> — image/video/3D pipelines require <code>vision</code>.</td></tr>
+      <tr><td class="mono">default</td><td>Top-level <code>default:</code> names the model used when none is specified.</td></tr>
+    </table>
+
+    <p><strong><code>.env</code> — secrets.</strong> <code>OPENAI_API_KEY</code> / <code>DASHSCOPE_API_KEY</code> (whatever your registry references) and <code>HF_TOKEN</code> (needed once to download the gated SAM 3 weights). Loaded automatically; never commit to git.</p>
+    <p class="hint" style="margin:0">Per-model overrides written by the web "⚙ API" panel and <code>omnisg config</code> are stored in <code>configs/models.local.yaml</code> (contains plaintext keys, gitignored) and win over <code>models.yaml</code>.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>OmniSG v0.1 · API Docs</span>
+  <span><a class="nav-link" href="./">Parse &rarr;</a> · <a class="nav-link" href="eval.html">Evaluation &rarr;</a></span>
+</footer>
+</body>
+</html>

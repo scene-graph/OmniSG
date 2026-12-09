@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <style>
+    .node { fill: #1B1D24; }
+    .edge { stroke: #1B1D24; }
+    @media (prefers-color-scheme: dark) {
+      .node { fill: #F2F2EE; }
+      .edge { stroke: #F2F2EE; }
+    }
+  </style>
+  <g fill="none" stroke-width="13" stroke-linecap="round">
+    <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="#3D4DB7"/>
+    <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="#6650D8"/>
+    <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="#9153D1"/>
+    <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="#BC55B4"/>
+  </g>
+  <g class="edge" stroke-width="5">
+    <line x1="60" y1="43" x2="44" y2="73"/>
+    <line x1="60" y1="43" x2="77" y2="69"/>
+    <line x1="44" y1="73" x2="77" y2="69"/>
+  </g>
+  <circle class="node" cx="60" cy="43" r="9"/>
+  <circle class="node" cx="44" cy="73" r="9"/>
+  <circle class="node" cx="77" cy="69" r="9"/>
+</svg>

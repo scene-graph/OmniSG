@@ -1,0 +1,48 @@
+# OmniSG model registry (OmniSG-Design.md §3.4)
+# Adding a model = adding one record. api_key supports ${ENV_VAR} expansion.
+# Default is mock (runs offline, for development/demo); after wiring up a real model, just change `default`.
+
+models:
+  - name: gpt-4o
+    provider: openai
+    model_id: gpt-4o
+    api_key: ${OPENAI_API_KEY}
+    capabilities: [text, vision]
+
+  - name: gpt-5.6-luna
+    provider: openai
+    model_id: gpt-5.6-luna
+    api_key: ${OPENAI_API_KEY}
+    capabilities: [text, vision]
+
+  - name: qwen2.5-vl-72b
+    provider: openai_compat
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    model_id: qwen2.5-vl-72b-instruct
+    api_key: ${DASHSCOPE_API_KEY}
+    capabilities: [text, vision]
+
+  # ---- Local models (OpenAI-compatible servers from vLLM / LMDeploy / SGLang / Ollama) ----
+  # Register here after starting the server (or use "Add model" in the web ⚙ API panel, no file edits needed).
+  # Local endpoints usually need no api_key (just omit the field); image/video/3D require the vision capability.
+  #
+  # vLLM:     vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+  # - name: qwen-vl-local
+  #   provider: openai_compat
+  #   base_url: http://localhost:8000/v1
+  #   model_id: Qwen/Qwen2.5-VL-7B-Instruct
+  #   capabilities: [text, vision]
+  #
+  # LMDeploy: lmdeploy serve api_server OpenGVLab/InternVL3-8B --server-port 23333
+  # - name: internvl-local
+  #   provider: openai_compat
+  #   base_url: http://localhost:23333/v1
+  #   model_id: internvl3-8b
+  #   capabilities: [text, vision]
+
+  - name: mock
+    provider: mock
+    model_id: mock
+    capabilities: [text, vision]
+
+default: mock

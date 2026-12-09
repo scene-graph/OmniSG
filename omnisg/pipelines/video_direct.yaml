@@ -1,0 +1,7 @@
+name: video_direct
+steps:
+  - id: sample   # same keyframe operator and settings as the node-first main line
+    op: video_keyframes
+  - id: direct   # pure-VLM baseline: one call over all keyframes -> objects + per-keyframe bbox_1000 + relations with keyframes
+    op: vlm_direct_video_sg
+    depends_on: [sample]

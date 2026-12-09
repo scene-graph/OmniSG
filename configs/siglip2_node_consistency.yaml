@@ -1,0 +1,13 @@
+# Documentation/default lock; CLI defaults use the same immutable checkpoint.
+model: google/siglip2-large-patch16-256
+revision: 787800c8990e6f058423089178e718139608408c
+text_template: 'a photo of {label}'
+aggregation: mean
+threshold: null
+max_views: 3
+batch_size: 8
+device: auto
+dtype: auto
+crop_margin: 0.1
+min_visible_pixels: 1
+background_rgb: [128, 128, 128]

@@ -1,0 +1,6 @@
+role,annotation_order,scene_type,scan_id,reserve_id,gt_objects,gt_relationships
+eval,1,bathroom,c7895f7c-339c-2d13-819f-3bb0b26c91f6,4238490c-60a7-271e-9f38-3c651e3b3912,33,130
+eval,2,kitchen,4a9a43d2-7736-2874-874d-d0fad0570e19,7747a50c-9431-24e8-877d-e60c3a341cc2,65,158
+eval,3,bedroom,ba6fdaaa-a4c1-2dca-8163-a52b18bf6b64,0cac7676-8d6f-2d13-8f3a-d7bf7f03e721,41,123
+eval,4,office,10b17940-3938-2467-8a7a-958300ba83d3,bcb0fe06-4f39-2c70-9c24-a8dd7496c2f8,25,55
+eval,5,living room,0cac7584-8d6f-2d13-8df8-c05e4307b418,6bde6081-9162-246f-8c4e-ffaf709d17b1,41,88

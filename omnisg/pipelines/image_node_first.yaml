@@ -1,0 +1,28 @@
+name: image_node_first_pairwise
+steps:
+  - id: node_discovery
+    op: node_first_discovery
+  - id: grounding
+    op: node_first_grounding
+    depends_on: [node_discovery]
+  - id: supplemental_discovery
+    op: node_first_supplemental_discovery
+    depends_on: [grounding]
+  - id: reconciliation
+    op: node_first_reconciliation
+    depends_on: [supplemental_discovery]
+  - id: pair_proposal
+    op: node_first_pair_proposal
+    depends_on: [reconciliation]
+  - id: pair_visualization
+    op: node_first_pair_visualization
+    depends_on: [pair_proposal]
+  - id: edge_prediction
+    op: node_first_edge_prediction
+    depends_on: [pair_visualization]
+  - id: edge_validation
+    op: node_first_edge_validation
+    depends_on: [edge_prediction]
+  - id: graph_assembly
+    op: node_first_graph_assembly
+    depends_on: [edge_validation]

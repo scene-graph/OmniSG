@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120" role="img" aria-label="OmniSG (dark)">
+  <g fill="none" stroke-width="9" stroke-linecap="round">
+    <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="#5A6AD9"/>
+    <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="#8272E8"/>
+    <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="#AB74E4"/>
+    <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="#D677CE"/>
+  </g>
+  <g stroke="#F2F2EE" stroke-width="3" opacity=".9">
+    <line x1="60" y1="43" x2="44" y2="73"/>
+    <line x1="60" y1="43" x2="77" y2="69"/>
+    <line x1="44" y1="73" x2="77" y2="69"/>
+  </g>
+  <g fill="#F2F2EE">
+    <circle cx="60" cy="43" r="6"/>
+    <circle cx="44" cy="73" r="6"/>
+    <circle cx="77" cy="69" r="6"/>
+  </g>
+  <text x="128" y="74" font-family="Avenir Next, Futura, Century Gothic, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" letter-spacing="0.5" fill="#F2F2EE">Omni<tspan fill="#8B88F0">SG</tspan></text>
+</svg>

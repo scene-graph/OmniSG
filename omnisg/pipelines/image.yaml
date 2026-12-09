@@ -1,0 +1,13 @@
+name: image_default
+steps:
+  - id: triplets   # VLM open-vocabulary generation of objects + relations
+    op: vlm_triplet
+  - id: dedup      # rule-based de-redundancy: synonym normalization / duplicate merging / inverse-relation dedup
+    op: rel_dedup
+    depends_on: [triplets]
+  - id: ground     # M2 Stage A: VLM bbox; Stage B swaps in sam3_cascade for fine masks
+    op: vlm_box_ground
+    depends_on: [dedup]
+  - id: refine     # visual refinement: re-examine relations based on grounding (de-genericize) + fine-grained raw_label naming
+    op: rel_refine
+    depends_on: [ground]

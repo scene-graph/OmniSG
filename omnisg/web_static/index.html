@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniSG</title>
+<link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <svg class="mark" width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+      <g fill="none" stroke-width="11" stroke-linecap="round">
+        <path d="M 64.0 14.2 A 46 46 0 0 1 105.8 56.0" stroke="var(--sp1)"/>
+        <path d="M 105.8 64.0 A 46 46 0 0 1 64.0 105.8" stroke="var(--sp2)"/>
+        <path d="M 56.0 105.8 A 46 46 0 0 1 14.2 64.0" stroke="var(--sp3)"/>
+        <path d="M 14.2 56.0 A 46 46 0 0 1 56.0 14.2" stroke="var(--sp4)"/>
+      </g>
+      <g stroke="currentColor" stroke-width="4">
+        <line x1="60" y1="43" x2="44" y2="73"/><line x1="60" y1="43" x2="77" y2="69"/><line x1="44" y1="73" x2="77" y2="69"/>
+      </g>
+      <g fill="currentColor">
+        <circle cx="60" cy="43" r="8"/><circle cx="44" cy="73" r="8"/><circle cx="77" cy="69" r="8"/>
+      </g>
+    </svg>
+    <div class="brand-text">
+      <div class="wordmark">Omni<span class="sg">SG</span></div>
+      <div class="tagline">any modality &rarr; scene graph</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <label class="model-label" for="model">MODEL</label>
+    <select id="model" aria-label="Select model"></select>
+    <button class="ghost" id="settings-open" aria-label="API settings">&#9881; API</button>
+    <a class="nav-link" href="eval.html">Evaluation</a>
+    <a class="nav-link" href="api.html">API Docs</a>
+    <span class="badge">TEXT · IMAGE · VIDEO · 3D</span>
+  </div>
+</header>
+
+<!-- API settings modal -->
+<div class="modal hidden" id="settings" role="dialog" aria-modal="true" aria-label="API settings">
+  <div class="modal-card">
+    <button class="modal-close" id="settings-close" aria-label="Close" title="Close (Esc)">✕</button>
+    <div class="modal-head">
+      <span class="card-title">API Settings</span>
+      <span class="hint">Keys and base URLs are stored locally in <code>configs/models.local.yaml</code> and take effect immediately (no restart needed)</span>
+    </div>
+    <div id="settings-list"></div>
+  </div>
+</div>
+
+<main>
+  <!-- Input: unified entry, switched per modality -->
+  <section class="card" id="compose">
+    <div class="card-head">
+      <span class="card-title">Input</span>
+      <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Input modality">
+        <button data-mode="text" class="on" role="tab">Text</button>
+        <button data-mode="image" role="tab">Image</button>
+        <button data-mode="video" role="tab">Video</button>
+        <button data-mode="pointcloud" role="tab">3D</button>
+        <button data-mode="rgbd" role="tab">RGB-D</button>
+      </div>
+      <span class="hint" id="mode-hint">Paste any descriptive text — OmniSG extracts entities, relations, and source spans</span>
+    </div>
+    <div id="panel-text">
+      <textarea id="input" rows="6" spellcheck="false"
+        placeholder="A young girl in a red coat is feeding pigeons near the fountain&hellip;"></textarea>
+    </div>
+    <div id="panel-image" class="hidden">
+      <div class="op-row hidden" id="pipeline-row">
+        <label class="model-label" for="pipeline-mode">PIPELINE</label>
+        <select id="pipeline-mode" aria-label="Select scene graph pipeline">
+          <option value="triplet_first">Triple-first · original</option>
+          <option value="node_first" selected>Node-first</option>
+        </select>
+        <span class="hint">Choose how to generate the scene graph</span>
+      </div>
+      <div class="op-row">
+        <label class="model-label" for="ground-op">GROUNDING</label>
+        <select id="ground-op" aria-label="Select grounding operator"></select>
+        <span class="hint">Choose the grounding backend</span>
+      </div>
+      <div class="op-row hidden" id="relation-row">
+        <label class="model-label" for="relation-backend">RELATIONS</label>
+        <select id="relation-backend" aria-label="Select relation prediction backend">
+          <option value="vlm">VLM</option>
+          <option value="relate_anything">Relate-Anything</option>
+        </select>
+        <select id="relation-model" aria-label="Select relation VLM model">
+          <option value="">Use main model</option>
+        </select>
+      </div>
+      <div class="op-row hidden" id="node-first-3d-hint">
+        <span class="hint">3D node-first = main pipeline: triple-round VLM discovery on 14 rendered views, SAM3 multi-view grounding, cross-view fusion.</span>
+      </div>
+      <div class="op-row hidden" id="rgbd-tsdf-hint">
+        <span class="hint">RGB-D node-first: the posed RGB-D frames are first fused into a mesh (TSDF), then the same 3D main pipeline runs on it. Triple-first · original = back-project a few frames into a point cloud (older 3D route).</span>
+      </div>
+      <div class="op-row hidden" id="seg-row">
+        <label class="model-label" for="seg-op">3D SEG</label>
+        <select id="seg-op" aria-label="Select 3D instance segmentation backend">
+          <option value="auto" selected>auto · default (GT annotations &gt; SAM3 &gt; geometric)</option>
+          <option value="gt">GT annotations (3RScan objectId, upper-bound mode)</option>
+          <option value="sam3">SAM3 multi-view concept segmentation</option>
+          <option value="geometric">Geometric clustering (no model)</option>
+        </select>
+        <span class="hint">Geometric predicates follow 3DSSG definitions</span>
+      </div>
+      <div class="dropzone big" id="dropzone">
+        <span class="dz-hint" id="dz-hint">Drop an image here, or
+          <button class="chip" id="pick-file" type="button">choose a file</button>
+        </span>
+        <span class="file-chip hidden" id="file-chip"></span>
+        <input type="file" id="file-input" accept="image/*" hidden>
+      </div>
+    </div>
+    <div class="compose-foot">
+      <div class="samples" id="samples"></div>
+      <button id="run" class="primary">Parse <span class="arrow">&rarr;</span></button>
+    </div>
+    <div class="sample-note hidden" id="sample-note"></div>
+  </section>
+
+  <!-- Pipeline progress -->
+  <section class="card hidden" id="progress">
+    <div class="card-head">
+      <span class="card-title">Pipeline</span>
+      <span class="hint mono" id="job-label"></span>
+      <span class="job-controls hidden" id="job-controls">
+        <span class="hint" id="job-state"></span>
+        <button class="ghost" id="job-pause">Pause</button>
+        <button class="ghost hidden" id="job-resume">Resume</button>
+        <button class="ghost" id="job-cancel">Cancel</button>
+      </span>
+    </div>
+    <ol class="steps" id="steps"></ol>
+    <div class="error hidden" id="error"></div>
+  </section>
+
+  <!-- Result -->
+  <section class="hidden" id="result">
+    <div class="result-head">
+      <span class="card-title">Scene Graph</span>
+      <span class="stats mono" id="stats"></span>
+      <span class="flex-gap"></span>
+      <button class="ghost" id="relayout">Re-layout</button>
+      <button class="ghost" id="download">Download JSON</button>
+    </div>
+    <div class="panes">
+      <article class="pane" id="textpane">
+        <div class="pane-label" id="source-label">SOURCE · text</div>
+        <div class="pane-body" id="text-view"></div>
+        <div class="pane-body img-body hidden" id="image-view"></div>
+        <div class="pane-body img-body hidden" id="video-view"></div>
+        <div class="pane-body img-body hidden" id="pc-view"></div>
+        <div class="hidden" id="video-lanes">
+          <div class="pane-label">NODES &amp; RELATIONS · synced with playback</div>
+          <div class="lanes-body"></div>
+        </div>
+        <div id="json-block">
+          <div class="pane-label json-label">
+            <span>JSON · parse result</span>
+            <span class="flex-gap"></span>
+            <button class="ghost mini" id="copy-json">Copy</button>
+          </div>
+          <pre id="json-view" aria-label="parse result JSON"></pre>
+        </div>
+      </article>
+      <article class="pane" id="graphpane">
+        <div class="pane-label graph-label">
+          <span>GRAPH · scene graph</span>
+          <span class="flex-gap"></span>
+          <div class="seg-toggle" id="label-mode" role="group" aria-label="Node naming mode">
+            <button data-mode="label" class="on" title="Coarse class names (person, dog…)">label</button>
+            <button data-mode="source" title="Detailed naming: text = source span; image/3D = fine-grained name (elderly lady…)">raw</button>
+          </div>
+        </div>
+        <div id="cy"></div>
+        <div class="cy-controls" role="group" aria-label="Zoom controls">
+          <button id="zoom-in" title="Zoom in">＋</button>
+          <button id="zoom-out" title="Zoom out">－</button>
+          <button id="zoom-fit" title="Fit view">⛶</button>
+        </div>
+      </article>
+    </div>
+    <div class="detail hidden" id="detail"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>OmniSG v0.1 · Parse</span>
+  <span class="mono" id="model-used"></span>
+  <span><a class="nav-link" href="eval.html">Evaluation &rarr;</a> · <a class="nav-link" href="api.html">API / CLI Docs &rarr;</a></span>
+</footer>
+
+<script src="vendor/cytoscape.min.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+name: video_node_first
+steps:
+  - id: sample
+    op: video_keyframes
+  - id: persg
+    op: per_frame_node_first
+    depends_on: [sample]
+  - id: track
+    op: track_associate
+    depends_on: [persg]
+  - id: aggregate
+    op: temporal_aggregate
+    depends_on: [track]
+  - id: recalibrate
+    op: span_recalibrate
+    depends_on: [aggregate]

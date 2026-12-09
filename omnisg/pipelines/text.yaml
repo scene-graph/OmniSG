@@ -1,0 +1,10 @@
+name: text_default
+steps:
+  - id: parse      # LLM structured parsing: entities + relations + source-text mentions
+    op: llm_parse
+  - id: ground     # mention -> character span alignment (incl. coreference multi-span, name/label fallback matching)
+    op: span_align
+    depends_on: [parse]
+  - id: verify     # span validity check + grounding provenance report
+    op: span_verify
+    depends_on: [ground]

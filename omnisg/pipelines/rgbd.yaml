@@ -1,0 +1,19 @@
+name: rgbd_default
+steps:
+  - id: load        # calibrated aligned RGB-D backprojection + static-scene fusion
+    op: rgbd_load
+  - id: render      # numpy point-splat multi-view rendering (pixel -> point index mapping)
+    op: pc_render_views
+    depends_on: [load]
+  - id: segment     # instance segmentation: gt / sam3 multi-view fusion / geometric (config pointcloud.seg)
+    op: pc_instance_seg
+    depends_on: [render]
+  - id: label       # multi-view crop VLM naming votes (label=3DSSG vocabulary / raw=natural language)
+    op: pc_label
+    depends_on: [segment]
+  - id: relations   # geometric predicates (3DSSG definitions) + VLM semantic refinement
+    op: pc_relations
+    depends_on: [label]
+  - id: build       # OBB + point-index sidecar + viewer artifacts -> SceneGraph
+    op: pc_build_graph
+    depends_on: [relations]

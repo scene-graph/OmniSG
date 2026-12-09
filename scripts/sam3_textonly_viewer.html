@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM3 文本定位结果</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1d2330; --muted:#667085; --line:#e3e6eb; --hover:#f0f3f8; --sel:#e6eefc;
+  --sam3:#16a34a; --vlm:#dc2626; --rej:#ea580c; --refine:#7c3aed; --nobox:#98a2b3; --inst:#64748b; --accent:#2563eb;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#14171c; --panel:#1c2027; --ink:#e6e8ec; --muted:#98a2b3; --line:#2c323b; --hover:#232832; --sel:#1e2a40;
+    --sam3:#22c55e; --vlm:#f87171; --rej:#fb923c; --refine:#a78bfa; --nobox:#667085; --inst:#94a3b8; --accent:#60a5fa; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{padding:14px 18px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;flex-wrap:wrap;gap:18px;align-items:baseline}
+header h1{font-size:17px;margin:0;font-weight:600}
+.kpis{display:flex;flex-wrap:wrap;gap:14px;color:var(--muted)}
+.kpis b{color:var(--ink);font-variant-numeric:tabular-nums}
+.wrap{display:grid;grid-template-columns:260px 1fr;min-height:calc(100vh - 60px)}
+aside{border-right:1px solid var(--line);background:var(--panel);overflow:auto;max-height:calc(100vh - 60px);position:sticky;top:0}
+aside .ctl{padding:10px;border-bottom:1px solid var(--line);display:flex;gap:6px;flex-wrap:wrap}
+select,button,input[type=checkbox]{font:inherit;color:inherit}
+select,button{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+button{cursor:pointer} button:hover{background:var(--hover)}
+.img-item{padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.img-item:hover{background:var(--hover)} .img-item.on{background:var(--sel)}
+.bar{display:flex;height:6px;width:90px;border-radius:3px;overflow:hidden;margin-top:6px;background:var(--line)}
+.bar span{display:block;height:100%}
+.mini{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+main{padding:14px 18px;min-width:0}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.toggles{display:flex;flex-wrap:wrap;gap:12px;color:var(--muted)}
+.toggles label{cursor:pointer;display:flex;gap:4px;align-items:center}
+.stage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+.canvas-box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;position:sticky;top:8px}
+canvas{width:100%;height:auto;display:block;border-radius:4px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:12px;color:var(--muted)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin-right:4px}
+.dash{border:2px dashed;background:none!important;width:12px;height:12px}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:500;background:var(--bg);position:sticky;top:0}
+tbody tr{cursor:pointer} tbody tr:hover{background:var(--hover)} tbody tr.on{background:var(--sel)}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;color:#fff;white-space:nowrap}
+.num{font-variant-numeric:tabular-nums;color:var(--muted)}
+.expr{color:var(--muted);font-size:12px}
+.detail{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;font-size:13px}
+.detail img{max-width:100%;border-radius:4px;margin-top:6px;border:1px solid var(--line)}
+.edges{columns:2;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px}
+.edges div{break-inside:avoid;padding:1px 0}
+.hint{color:var(--muted);font-size:12px}
+.table-wrap{max-height:calc(100vh - 140px);overflow:auto;border-radius:8px}
+@media (max-width:900px){.wrap{grid-template-columns:1fr} aside{position:static;max-height:240px} .stage{grid-template-columns:1fr} .canvas-box{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">SAM3 文本定位结果</h1>
+  <div class="kpis" id="kpis"></div>
+</header>
+<div class="wrap">
+  <aside>
+    <div class="ctl">
+      <select id="filter">
+        <option value="all">全部图片</option>
+        <option value="rejected">有"VLM 否决"的</option>
+        <option value="no_match">有"SAM3 未匹配"的</option>
+        <option value="no_vlm_box">有"无 VLM 框"的</option>
+      </select>
+      <select id="sort">
+        <option value="id">按图片编号</option>
+        <option value="rate_asc">SAM3 采用率 低→高</option>
+        <option value="rate_desc">SAM3 采用率 高→低</option>
+      </select>
+    </div>
+    <div id="list"></div>
+  </aside>
+  <main>
+    <div class="top">
+      <div class="tabs"><button data-tab="sam3" class="on">SAM3 定位（最后一轮）</button> <button data-tab="final">最终场景图</button></div>
+      <button id="prev">← 上一张</button><button id="next">下一张 →</button>
+      <span class="hint" id="imginfo"></span>
+    </div>
+    <div class="top toggles" id="toggles"></div>
+    <div class="stage">
+      <div class="canvas-box">
+        <canvas id="cv"></canvas>
+        <div class="legend" id="legend"></div>
+        <div class="detail" id="detail" hidden></div>
+      </div>
+      <div>
+        <div class="table-wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+        <div class="edges" id="edges" hidden></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="data.js"></script>
+<script>
+const D = window.DATA;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ACT = {
+  use_sam3:{name:'采用 SAM3', c:'--sam3'}, refine:{name:'VLM 修正', c:'--refine'},
+  rejected:{name:'VLM 否决 → VLM 框', c:'--rej'}, no_match:{name:'SAM3 未匹配 → VLM 框', c:'--vlm'},
+  no_vlm_box:{name:'无 VLM 框', c:'--nobox'}
+};
+const kindOf = c => c.action === 'fallback_vlm' ? c.reason : c.action;
+const S = {i:0, tab:'sam3', sel:null, show:{vlm:true, sam3:true, inst:false, mask:true, label:true}, order:[]};
+const img = new Image(); const cv = document.getElementById('cv'); const ctx = cv.getContext('2d');
+const maskCache = new Map();
+
+function decodeCounts(s){ const out=[]; let p=0;
+  while(p<s.length){ let x=0,k=0,c;
+    do{ c=s.charCodeAt(p++)-48; x|=(c&0x1f)<<(5*k); k++; if(!(c&0x20)){ if(c&0x10) x|=-1<<(5*k); break; } }while(true);
+    if(out.length>2) x+=out[out.length-2]; out.push(x); }
+  return out; }
+function maskCanvas(rle, color){
+  const key = rle + color; if(maskCache.has(key)) return maskCache.get(key);
+  const [hdr, cs] = [rle.slice(0, rle.indexOf(':')), rle.slice(rle.indexOf(':')+1)];
+  const [h, w] = hdr.split('x').map(Number); const counts = decodeCounts(cs);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const id = g.createImageData(w, h); const [r,gg,b] = hex(color);
+  let pos = 0, val = false;
+  for(const n of counts){ if(val){ for(let q=pos;q<pos+n;q++){ const y=q%h, x=(q/h)|0, o=(y*w+x)*4; id.data[o]=r; id.data[o+1]=gg; id.data[o+2]=b; id.data[o+3]=110; } } pos+=n; val=!val; }
+  g.putImageData(id,0,0); maskCache.set(key,c); return c; }
+function hex(c){ c=c.replace('#',''); if(c.length===3) c=[...c].map(x=>x+x).join(''); return [0,2,4].map(i=>parseInt(c.slice(i,i+2),16)); }
+function pct(a,b){ return b ? (100*a/b).toFixed(1)+'%' : '–'; }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+
+function kpis(){
+  const t = D.totals, r = D.reasons, n = (t.use_sam3||0)+(t.fallback_vlm||0)+(t.refine||0);
+  const elig = n - (r.no_vlm_box||0);
+  document.getElementById('kpis').innerHTML =
+    `<span>图片 <b>${D.images.length}</b></span><span>节点（最后一轮）<b>${n}</b></span>`+
+    `<span>采用 SAM3 <b>${t.use_sam3}</b>（${pct(t.use_sam3,n)}；不计无 VLM 框的 <b>${pct(t.use_sam3,elig)}</b>）</span>`+
+    `<span>SAM3 未匹配 <b>${r.no_match||0}</b></span><span>VLM 否决 <b>${r.rejected||0}</b></span>`+
+    `<span>无 VLM 框 <b>${r.no_vlm_box||0}</b></span><span>VLM 修正 <b>${t.refine||0}</b></span>`+
+    `<span>最终图 <b>${D.stats.final_graph.nodes}</b> 节点 / <b>${D.stats.final_graph.edges}</b> 边</span>`;
+}
+function rate(im){ const n = im.cands.length - (im.reasons.no_vlm_box||0); return n ? (im.counts.use_sam3||0)/n : 0; }
+function buildList(){
+  const f = document.getElementById('filter').value, s = document.getElementById('sort').value;
+  let arr = D.images.map((im,k)=>k).filter(k => f==='all' || (D.images[k].reasons[f]||0) > 0);
+  if(s==='rate_asc') arr.sort((a,b)=>rate(D.images[a])-rate(D.images[b]));
+  if(s==='rate_desc') arr.sort((a,b)=>rate(D.images[b])-rate(D.images[a]));
+  S.order = arr;
+  document.getElementById('list').innerHTML = arr.map(k => { const im = D.images[k], n = im.cands.length;
+    const seg = ['use_sam3','refine','rejected','no_match','no_vlm_box'].map(a => { const v = a==='use_sam3'||a==='refine' ? (im.counts[a]||0) : (im.reasons[a]||0);
+      return v ? `<span style="width:${100*v/n}%;background:var(${ACT[a].c})"></span>` : ''; }).join('');
+    return `<div class="img-item ${k===S.i?'on':''}" data-k="${k}"><div><div>${im.id}</div><div class="bar">${seg}</div></div>
+      <div class="mini">SAM3 ${im.counts.use_sam3||0}/${n}<br>${(rate(im)*100).toFixed(0)}%</div></div>`; }).join('') || '<div class="img-item">没有符合条件的图片</div>';
+  document.querySelectorAll('.img-item[data-k]').forEach(e => e.onclick = () => go(+e.dataset.k));
+}
+function toggles(){
+  const opts = S.tab==='sam3'
+    ? [['vlm','VLM 框'],['sam3','SAM3 框'],['mask','SAM3 掩码'],['inst','所有 SAM3 实例（灰）'],['label','标签']]
+    : [['mask','掩码'],['label','标签']];
+  document.getElementById('toggles').innerHTML = opts.map(([k,n]) => `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}>${n}</label>`).join('');
+  document.querySelectorAll('#toggles input').forEach(e => e.onchange = () => { S.show[e.dataset.k] = e.checked; draw(); });
+  const L = S.tab==='sam3'
+    ? Object.entries(ACT).map(([k,v]) => `<span><i class="sw" style="background:var(${v.c})"></i>${v.name}</span>`).join('') +
+      `<span><i class="sw dash" style="border-color:var(--vlm)"></i>VLM 框（虚线）</span><span><i class="sw" style="background:var(--sam3)"></i>SAM3 框（实线）</span>`
+    : Object.entries(ACT).filter(([k])=>['use_sam3','refine'].includes(k)).map(([k,v]) => `<span><i class="sw" style="background:var(${v.c})"></i>来自 ${v.name}</span>`).join('') +
+      `<span><i class="sw" style="background:var(--vlm)"></i>来自 VLM 框</span>`;
+  document.getElementById('legend').innerHTML = L + `<span class="hint">点击表格行可单独高亮该节点</span>`;
+}
+function rect(b, color, dashed, lw){ if(!b) return; ctx.save(); ctx.strokeStyle=color; ctx.lineWidth=lw; if(dashed) ctx.setLineDash([lw*3,lw*2]); ctx.strokeRect(b[0],b[1],b[2]-b[0],b[3]-b[1]); ctx.restore(); }
+function tag(b, text, color, lw){ if(!b || !S.show.label) return; const fs = Math.max(11, lw*5.5); ctx.font = `${fs}px system-ui,sans-serif`;
+  const w = ctx.measureText(text).width + 6; const y = Math.max(fs+2, b[1]); ctx.fillStyle = color; ctx.fillRect(b[0], y-fs-2, w, fs+3); ctx.fillStyle = '#fff'; ctx.fillText(text, b[0]+3, y-3); }
+function draw(){
+  const im = D.images[S.i]; if(!img.complete || !img.naturalWidth) return;
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight; ctx.drawImage(img,0,0);
+  const lw = Math.max(2, Math.round(cv.width/300));
+  if(S.tab==='sam3'){
+    if(S.show.inst) for(const it of im.instances) rect(it.box, css('--inst'), true, Math.max(1,lw/2));
+    im.cands.forEach((c,k) => { if(S.sel!==null && S.sel!==k) return; const kind = kindOf(c), col = css(ACT[kind].c);
+      if(S.show.mask && c.mask && (kind==='use_sam3' || kind==='refine' || S.sel===k)) ctx.drawImage(maskCanvas(c.mask, col),0,0);
+      if(S.show.vlm && c.vlm_box) rect(c.vlm_box, kind==='use_sam3'? css('--vlm') : col, true, lw);
+      if(S.show.sam3 && c.sam3_box) rect(c.sam3_box, kind==='rejected'? css('--rej') : css('--sam3'), false, lw);
+      if(kind==='refine') rect(c.final_box, col, false, lw);
+      tag(c.final_box || c.vlm_box, `${k+1} ${c.label}`, col, lw); });
+  } else {
+    im.nodes.forEach((n,k) => { if(S.sel!==null && S.sel!==k) return; const col = css(n.action==='use_sam3'?'--sam3': n.action==='refine'?'--refine':'--vlm');
+      if(S.show.mask && n.mask) ctx.drawImage(maskCanvas(n.mask, col),0,0);
+      rect(n.box, col, false, lw); tag(n.box, `${n.id} ${n.label}`, col, lw); });
+  }
+}
+function table(){
+  const im = D.images[S.i]; const th = document.getElementById('thead'), tb = document.getElementById('tbody'), ed = document.getElementById('edges');
+  if(S.tab==='sam3'){
+    th.innerHTML = '<tr><th>#</th><th>标签 / 指代描述</th><th>结果</th><th>SAM3 分数</th><th>匹配 IoU</th><th>VLM 核验</th></tr>';
+    tb.innerHTML = im.cands.map((c,k) => { const kind = kindOf(c); const v = c.verif;
+      return `<tr data-k="${k}" class="${S.sel===k?'on':''}"><td class="num">${k+1}</td><td>${esc(c.label)}<div class="expr">${esc(c.expr)}</div></td>
+        <td><span class="tag" style="background:var(${ACT[kind].c})">${ACT[kind].name}</span></td>
+        <td class="num">${c.score ?? '–'}</td><td class="num">${c.iou ?? '–'}</td>
+        <td class="expr">${v ? esc((v.action==='keep_vlm'?'保留 VLM 框':v.action==='use_sam3'?'采用 SAM3':v.action)+'：'+(v.reason||'')) : ''}${c.ground_fail? esc('VLM 未定位：'+c.ground_fail):''}</td></tr>`; }).join('');
+    ed.hidden = true;
+  } else {
+    th.innerHTML = '<tr><th>节点</th><th>标签 / 指代描述</th><th>框来源</th></tr>';
+    tb.innerHTML = im.nodes.map((n,k) => { const kind = n.action==='use_sam3'?'use_sam3': n.action==='refine'?'refine':null;
+      return `<tr data-k="${k}" class="${S.sel===k?'on':''}"><td class="num">${n.id}</td><td>${esc(n.label)}<div class="expr">${esc(n.expr)}</div></td>
+        <td>${kind?`<span class="tag" style="background:var(${ACT[kind].c})">${ACT[kind].name}</span>`:`<span class="tag" style="background:var(--vlm)">VLM 框</span>`}</td></tr>`; }).join('');
+    const lab = Object.fromEntries(im.nodes.map(n => [n.id, n.label]));
+    ed.innerHTML = `<b>关系（${im.edges.length}）</b>` + im.edges.map(e => `<div>${esc(lab[e.s]||e.s)} <span class="num">${e.s}</span> —<b>${esc(e.p)}</b>→ ${esc(lab[e.o]||e.o)} <span class="num">${e.o}</span></div>`).join('');
+    ed.hidden = false;
+  }
+  tb.querySelectorAll('tr').forEach(r => r.onclick = () => { const k = +r.dataset.k; S.sel = S.sel===k ? null : k; table(); draw(); detail(); });
+}
+function detail(){
+  const el = document.getElementById('detail'); const im = D.images[S.i];
+  if(S.tab!=='sam3' || S.sel===null){ el.hidden = true; return; }
+  const c = im.cands[S.sel]; const kind = kindOf(c);
+  el.hidden = false;
+  el.innerHTML = `<b>${S.sel+1}. ${esc(c.label)}</b> <span class="tag" style="background:var(${ACT[kind].c})">${ACT[kind].name}</span>
+    <div class="expr">${esc(c.expr)}</div>
+    <div class="num">SAM3 分数 ${c.score ?? '–'} · 匹配 IoU ${c.iou ?? '–'} · 与次优的差距 ${c.margin ?? '–'}</div>
+    ${c.verif ? `<div>VLM 核验（置信度 ${c.verif.conf ?? '–'}）：${esc(c.verif.reason||'')}</div>` : ''}
+    ${c.verif_img ? `<div class="hint">核验时发给 VLM 的图（红框 = VLM 框，蓝框 = SAM3 框）：</div><img src="${c.verif_img}" loading="lazy">` : ''}`;
+}
+function go(k){
+  S.i = k; S.sel = null; const im = D.images[k];
+  document.getElementById('imginfo').textContent = `${im.id} · ${im.w}×${im.h} · ${im.cands.length} 个候选（${im.round}，共 ${im.n_rounds} 轮）· 最终 ${im.nodes.length} 节点 ${im.edges.length} 边`;
+  img.onload = draw; img.src = `images/${im.id}.jpg`;
+  buildList(); table(); detail(); const on = document.querySelector('.img-item.on'); if(on) on.scrollIntoView({block:'nearest'});
+}
+function step(d){ const pos = S.order.indexOf(S.i); const arr = S.order.length ? S.order : D.images.map((_,k)=>k);
+  const p = pos < 0 ? 0 : (pos + d + arr.length) % arr.length; go(arr[p]); }
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; S.sel = null;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b)); toggles(); table(); detail(); draw(); });
+document.getElementById('prev').onclick = () => step(-1); document.getElementById('next').onclick = () => step(1);
+document.getElementById('filter').onchange = () => { buildList(); if(S.order.length && !S.order.includes(S.i)) go(S.order[0]); };
+document.getElementById('sort').onchange = buildList;
+document.addEventListener('keydown', e => { if(e.target.tagName==='SELECT') return; if(e.key==='ArrowRight') step(1); if(e.key==='ArrowLeft') step(-1); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { maskCache.clear(); draw(); });
+document.getElementById('title').textContent = 'SAM3 文本定位结果 · ' + D.images.length + ' 张 VG150 图';
+kpis(); toggles(); go(0);
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+video_id,source,video_path,frame_path,mask_path,fps,width,height,duration,total_frames
+0028_4021064662,vidor,datasets/PVSG/vidor/videos/0028_4021064662.mp4,datasets/PVSG/vidor/frames/0028_4021064662,datasets/PVSG/vidor/masks/0028_4021064662,5.0,640,480,19.0,95
+1005_7031128593,vidor,datasets/PVSG/vidor/videos/1005_7031128593.mp4,datasets/PVSG/vidor/frames/1005_7031128593,datasets/PVSG/vidor/masks/1005_7031128593,5.0,640,426,90.0,450
+1017_3056841458,vidor,datasets/PVSG/vidor/videos/1017_3056841458.mp4,datasets/PVSG/vidor/frames/1017_3056841458,datasets/PVSG/vidor/masks/1017_3056841458,5.0,640,360,80.6,403
+1021_4278168115,vidor,datasets/PVSG/vidor/videos/1021_4278168115.mp4,datasets/PVSG/vidor/frames/1021_4278168115,datasets/PVSG/vidor/masks/1021_4278168115,5.0,640,480,79.8,399
+P01_03,epic_kitchen,datasets/PVSG/epic_kitchen/videos/P01_03.mp4,datasets/PVSG/epic_kitchen/frames/P01_03,datasets/PVSG/epic_kitchen/masks/P01_03,5.0,1920,1080,118.8,594
+P02_10,epic_kitchen,datasets/PVSG/epic_kitchen/videos/P02_10.mp4,datasets/PVSG/epic_kitchen/frames/P02_10,datasets/PVSG/epic_kitchen/masks/P02_10,5.0,1920,1080,48.8,244
+P08_07,epic_kitchen,datasets/PVSG/epic_kitchen/videos/P08_07.mp4,datasets/PVSG/epic_kitchen/frames/P08_07,datasets/PVSG/epic_kitchen/masks/P08_07,5.0,1920,1080,24.0,120
+P28_19,epic_kitchen,datasets/PVSG/epic_kitchen/videos/P28_19.mp4,datasets/PVSG/epic_kitchen/frames/P28_19,datasets/PVSG/epic_kitchen/masks/P28_19,5.0,1920,1080,90.0,450
+c20407ac-83d6-4c84-88cb-63bced9d456b,ego4d,datasets/PVSG/ego4d/videos/c20407ac-83d6-4c84-88cb-63bced9d456b.mp4,datasets/PVSG/ego4d/frames/c20407ac-83d6-4c84-88cb-63bced9d456b,datasets/PVSG/ego4d/masks/c20407ac-83d6-4c84-88cb-63bced9d456b,5.0,1920,1440,52.8,264
+c2e6d807-d903-4b64-98e1-2c07ca700c78_2,ego4d,datasets/PVSG/ego4d/videos/c2e6d807-d903-4b64-98e1-2c07ca700c78_2.mp4,datasets/PVSG/ego4d/frames/c2e6d807-d903-4b64-98e1-2c07ca700c78_2,datasets/PVSG/ego4d/masks/c2e6d807-d903-4b64-98e1-2c07ca700c78_2,5.0,1440,1080,126.0,630

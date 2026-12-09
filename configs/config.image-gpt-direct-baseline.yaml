@@ -1,0 +1,10 @@
+# Pure GPT-5.6-luna baseline (paper eval, image): one VLM call per image returns
+# entities + bbox_1000 + relations. No dedup / grounding / refinement / SAM.
+# Open vocabulary (no VG150 class list), same as the node-first main line.
+evaluation:
+  mapper:
+    enabled: false
+image:
+  pipeline_mode: direct
+  direct:
+    json_retry_count: 1   # retry once only when the reply is not valid JSON

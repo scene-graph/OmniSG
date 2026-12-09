@@ -1,0 +1,16 @@
+name: video_default
+steps:
+  - id: sample      # keyframe sampling (default adaptive: change equal-quantile; tunable via video.sampling/max_frames)
+    op: video_keyframes
+  - id: persg       # per-keyframe image-based SG (1 VLM call per frame + intra-frame de-redundancy)
+    op: per_frame_sg
+    depends_on: [sample]
+  - id: track       # cross-frame identity association + SAM2 dense propagation track (sparse fallback without SAM2)
+    op: track_associate
+    depends_on: [persg]
+  - id: aggregate   # relation temporal aggregation: gap bridging + change arbitration + segmenting into edges
+    op: temporal_aggregate
+    depends_on: [track]
+  - id: recalibrate # derive node/edge time intervals from tracks, assemble SceneGraph
+    op: span_recalibrate
+    depends_on: [aggregate]

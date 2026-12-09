@@ -1,0 +1,42 @@
+# ---- secrets: plaintext keys, never commit ----
+.env
+configs/models.local.yaml
+
+
+# ---- runtime artifacts ----
+results/
+checkpoints/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+.venv-relate-anything/
+.cache/relateanything/
+external/RelateAnything/
+build/
+dist/
+.DS_Store
+nohup.out
+
+# Intermediate artifacts written during parsing (keyframes, rendered views, viewer binaries, etc.)
+*_omnisg/
+# keyframes/
+
+# ---- Datasets and sample data (licenses forbid redistribution; see README for how to obtain) ----
+# 3RScan/3DSSG: academic-agreement data, apply and download yourself
+# examples/3D/
+# VidOR-style sample videos
+# examples/videos/
+# COCO-sourced sample images
+# examples/images/
+# GQA and its derived samples
+datasets/
+examples/eval/gqa_gt.json
+examples/eval/gqa_pred.json
+
+# ---- experiment outputs, job logs, local files (added 2026-12-09) ----
+outputs/
+logs/
+*.o[0-9]*
+.vscode/
