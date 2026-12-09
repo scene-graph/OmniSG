@@ -1,11 +1,11 @@
-> [Back to the main README](../README.md#3-web-demo)
+> [Back to the main README](README.md#web-demo)
 
 # Web demo
 
 The web demo parses text, images, videos, 3D scenes, and RGB-D sequences in the browser. It shows each
 pipeline step while it runs, then the grounded input next to the interactive scene graph and the JSON.
 
-![OmniSG web demo](../assets/omnisg_webui_long.png)
+![OmniSG web demo](assets/omnisg_webui_long.png)
 
 ## Launch
 
@@ -73,7 +73,7 @@ Open **API** in the top bar:
 2. Click **+ Add model** to register any OpenAI-compatible endpoint: a name, the `model_id`, the
    `base_url`, an optional key, and the **vision** checkbox (needed for image, video, and 3D). This is
    also how local servers (vLLM, LMDeploy, SGLang, Ollama) are added; see
-   [Local models](../README.md#4-local-models-vllm-lmdeploy-sglang-ollama).
+   [Local models](README.md#local-models-vllm--lmdeploy--sglang--ollama).
 3. The model appears in the `MODEL` drop-down at once and is also available to the CLI and the Python API.
 
 These settings are saved in `configs/models.local.yaml` (git-ignored).
@@ -83,5 +83,5 @@ These settings are saved in `configs/models.local.yaml` (git-ignored).
 - **Evaluation** (top bar): compares a predicted scene graph with a reference graph in the same JSON
   format, with the SGDet, SGCls, PredCls, and triplet-only protocols (Recall@K, mean Recall@K, and node,
   predicate, and grounding scores). The paper itself uses human judgment instead of these recall metrics
-  (see [PAPER.md](PAPER.md)).
-- **API Docs** (top bar): the reference of the HTTP API, the CLI, and the Python API.
+  (see [paper_README.md](paper_README.md)).
+- **API Docs** (top bar, `/api.html`): the reference of the CLI, the Python API, and the configuration keys; the same content is in [api_README.md](api_README.md).

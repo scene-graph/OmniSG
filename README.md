@@ -12,34 +12,46 @@
   <img alt="platform" src="https://img.shields.io/badge/local-CUDA%20%7C%20Mac%20MPS%20%7C%20CPU-green">
 </p>
 
-OmniSG parses **text, images, videos, 3D scenes, and RGB-D sequences** into **grounded,
-open-vocabulary scene graphs**, without any training. Give it an input and a vision-language model
-(VLM); it returns one JSON scene graph whose objects are localized in the input: character spans for
-text, boxes and masks for images, tracks over time for videos, and 3D point sets for scenes.
-
-In its *Node-First* parsing, the VLM first discovers the objects, SAM 3 grounds them as instances,
-and the VLM then judges the relation of each candidate pair. Videos and 3D scenes reuse this image
-core: keyframe instances are linked into tracks with SAM 2.1, and masks from rendered views are fused
-into 3D instances.
+Feed it <b>text, an image, a video, a 3D scene, or an RGB-D sequence</b>. OmniSG detects the modality,
+runs the matching parsing pipeline, and returns a <b>grounded, open-vocabulary scene graph</b> in one
+unified JSON format, together with an interactive web visualization. No training is needed: any
+OpenAI-compatible vision-language model (VLM) can drive it, including local models.
 
 ![OmniSG web demo](assets/omnisg_webui_long.png)
 
-## Contents
+---
 
-1. [Installation and configuration](#1-installation-and-configuration)
-2. [Quick start](#2-quick-start)
-3. [Web demo](#3-web-demo)
-4. [Local models: vLLM, LMDeploy, SGLang, Ollama](#4-local-models-vllm-lmdeploy-sglang-ollama)
-5. [Paper: results, datasets, and evaluation](#5-paper-results-datasets-and-evaluation)
+## What it does
 
-## 1. Installation and configuration
+| Modality | Pipeline | Grounding |
+|---|---|---|
+| **Text** | LLM parse → span alignment → verification | character spans (incl. coreference) |
+| **Image** | **Node-First**: VLM object discovery → **SAM 3** grounding → supplemental discovery → reconciliation → pair proposal → per-pair VLM relation judgment → validation | bbox + mask |
+| **Video** | adaptive keyframes → Node-First on each keyframe → **SAM 2.1** dense propagation + track association → temporal aggregation (gap bridging) | per-frame bbox/mask tracks + time spans on nodes & edges |
+| **3D scene** | multi-view mesh rendering (up to 14 views) → three-round VLM discovery → per-view SAM 3 masks → multi-view fusion into 3D instances → 3D pair proposal → VLM relation judgment | oriented bounding box + per-point instance indices |
+| **RGB-D** | TSDF fusion of posed RGB-D frames into a mesh → the 3D pipeline | same as 3D |
 
-**Environment**
+Every modality outputs the same schema (`nodes / edges / groundings`), so visualization and
+evaluation are shared. Nodes carry both a normalized `label` and the model's free-form `raw_label`;
+edges likewise carry `predicate` and `raw_predicate`. Direct VLM generation and Triple-First
+pipelines are included as baselines.
+
+LLM/VLM calls go through an OpenAI-compatible model registry (GPT, Qwen-VL, vLLM, LMDeploy,
+SGLang, Ollama, third-party proxies: one client covers them all). A built-in **`mock` provider runs
+the entire stack offline**, so every pipeline, test, and web page works without an API key.
+
+## Installation
 
 ```bash
 git clone https://github.com/ZoroZhang000/OmniSG.git && cd OmniSG
 conda create -n omnisg python=3.10 && conda activate omnisg
-pip install -e ".[image,video,pointcloud,rgbd]"
+pip install -e ".[image,video,pointcloud,rgbd]"   # drop extras you don't need; text needs none
+
+# local segmentation weights (needed for image / video / 3D grounding)
+omnisg models download sam3     # SAM 3 -> checkpoints/sam3 (gated HF repo: accept the licence, set HF_TOKEN)
+omnisg models download sam2     # SAM 2.1 Hiera-Large -> checkpoints/sam2 (video tracking)
+
+cp .env.example .env            # fill in OPENAI_API_KEY etc. (or skip and use the mock model)
 ```
 
 | Extra | Needed for |
@@ -51,68 +63,46 @@ pip install -e ".[image,video,pointcloud,rgbd]"
 | `rgbd` | RGB-D fusion (open3d) |
 | `dev` | tests (`pytest -q`) |
 
-The exact package versions we used are in `requirements/frozen-env.txt`
-(Python 3.10, PyTorch 2.7.1 + CUDA 12.8). OmniSG also runs on Mac (MPS) and CPU, more slowly.
+The exact package versions we used are in `requirements/frozen-env.txt` (Python 3.10,
+PyTorch 2.7.1 + CUDA 12.8). Mac (MPS) and CPU also work, more slowly.
 
-**Segmentation weights**
-
-```bash
-omnisg models download sam3   # SAM 3 -> checkpoints/sam3 (gated: accept the licence on Hugging Face, set HF_TOKEN)
-omnisg models download sam2   # SAM 2.1 Hiera-Large -> checkpoints/sam2 (video tracking)
-```
-
-**Model API**
-
-OmniSG calls the VLM through an OpenAI-compatible API. Put your keys in `.env`:
+To set a key or an endpoint without editing files:
 
 ```bash
-cp .env.example .env          # then fill in OPENAI_API_KEY=... (and HF_TOKEN for SAM 3)
-```
-
-Models are listed in `configs/models.yaml` (GPT, Qwen-VL, a built-in offline `mock` model, and
-templates for local servers). To set a key or an endpoint (e.g. a proxy) without editing files:
-
-```bash
-omnisg config                                            # list models and their status
-omnisg config gpt-5.6-luna --key sk-... --test           # set a key and test the connection
+omnisg config                                         # list models and their status
+omnisg config gpt-5.6-luna --key sk-... --test        # set a key and test the connection
 omnisg config gpt-5.6-luna --base-url https://my-proxy/v1
 ```
 
-These settings are saved in `configs/models.local.yaml`, which is git-ignored.
-The `mock` model needs no key and runs every pipeline offline, which is a quick way to check the
-installation.
+## Quick start
 
-## 2. Quick start
-
-**Command line**
+### CLI
 
 ```bash
-omnisg parse "A young girl feeds pigeons near the fountain."           # text
-omnisg parse photo.jpg  --model gpt-5.6-luna -o photo_graph.json        # image
-omnisg parse clip.mp4   --model gpt-5.6-luna -o clip_graph.json         # video
-omnisg parse scene.ply  --model gpt-5.6-luna -o scene_graph.json        # 3D mesh or point cloud
+omnisg parse "A young girl feeds pigeons near the fountain."        # text
+omnisg parse photo.jpg --model gpt-5.6-luna -o photo_graph.json     # image
+omnisg parse clip.mp4  --model gpt-5.6-luna -o clip_graph.json      # video
+omnisg parse scene.ply --model gpt-5.6-luna -o scene_graph.json \
+    --config configs/config.pointcloud-eval-triple-round.yaml       # 3D scene, paper pipeline
+omnisg parse photo.jpg --model mock                                 # offline smoke test
 ```
 
-The modality is detected from the input. Run `omnisg parse --help` for all options.
+The modality is detected from the input (`--modality` overrides it). `configs/config.yaml` is used by
+default; the configurations of the paper are in `configs/` (see [paper_README.md](paper_README.md)),
+e.g. `config.image-node-first-sam3-textonly.yaml` adds SAM 3 masks to images.
 
-**Python**
+### Python SDK
 
 ```python
 from omnisg import parse
 
-graph = parse("photo.jpg", model="gpt-5.6-luna")
-
-for node in graph.nodes:
-    print(node.id, node.label, node.attributes)
+graph = parse("photo.jpg", model="gpt-5.6-luna")   # modality auto-detected
 for edge in graph.edges:
     print(edge.subject, edge.predicate, edge.object)
-
-graph.to_json("photo_graph.json")
+graph.to_json("photo_graph.json")                  # unified SceneGraph JSON
 ```
 
-**Output**
-
-Every modality returns the same schema:
+### Output
 
 ```json
 {
@@ -123,107 +113,120 @@ Every modality returns the same schema:
 }
 ```
 
-Groundings are character spans for text, a box and mask for images, per-frame boxes and masks plus a
-time span for videos, and a point set with an oriented bounding box for 3D scenes. Video edges also
-carry the time span in which the relation holds.
+The complete reference (every CLI command and flag, SDK parameter, model-selection recipe, and
+configuration key) is in **[api_README.md](api_README.md)**, also served in-app at `/api.html`.
 
-A pipeline is chosen with a configuration file; `configs/config.yaml` is used by default:
-
-```bash
-omnisg parse scene.ply --model gpt-5.6-luna --config configs/config.pointcloud-eval-triple-round.yaml
-```
-
-## 3. Web demo
+## Web demo
 
 ```bash
-omnisg serve                       # -> http://127.0.0.1:8230
-omnisg serve --host 0.0.0.0 --port 8230   # reachable from other machines (e.g. a GPU server)
+omnisg serve                               # -> http://127.0.0.1:8230
+omnisg serve --host 0.0.0.0 --port 8230    # reachable from other machines (e.g. a GPU server)
 ```
 
-Choose a model in the top bar, pick the input tab (Text / Image / Video / 3D / RGB-D), upload an input,
-and click **Parse**. The page shows each pipeline step as it runs, then the grounded input next to the
-interactive scene graph and the JSON. Clicking a node or an edge highlights its grounding.
-An evaluation page and the API documentation are linked from the top bar.
+The web UI has five input tabs (text / image / video / 3D / RGB-D), a live pipeline progress view, and
+modality-native result views, all linked to the interactive graph. A step-by-step walkthrough (every
+modality, model setup, evaluation page) is in **[WebUI_README.md](WebUI_README.md)**.
 
-See **[docs/WebUI.md](docs/WebUI.md)** for a walkthrough of every modality and of adding models in the UI.
+## Local models (vLLM / LMDeploy / SGLang / Ollama)
 
-## 4. Local models: vLLM, LMDeploy, SGLang, Ollama
-
-Any server that speaks the OpenAI chat-completions API can be used as the VLM, without code changes.
-Image, video, and 3D parsing need a model with vision input.
-
-**1. Start a server**
+OmniSG talks to every LLM/VLM through one OpenAI-compatible client, so **any local inference server
+that speaks the OpenAI protocol plugs in without code changes**.
 
 ```bash
-# vLLM
-vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000                       # -> http://localhost:8000/v1
-# LMDeploy
-lmdeploy serve api_server OpenGVLab/InternVL3-8B --server-port 23333      # -> http://localhost:23333/v1
-# SGLang
-python -m sglang.launch_server --model-path Qwen/Qwen2.5-VL-7B-Instruct --port 30000   # -> http://localhost:30000/v1
-# Ollama
-ollama pull qwen2.5vl:7b && ollama serve                                  # -> http://localhost:11434/v1
-```
+# 1. serve a vision model locally, e.g.
+vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000                                     # http://localhost:8000/v1
+# or: lmdeploy serve api_server OpenGVLab/InternVL3-8B --server-port 23333              # http://localhost:23333/v1
+# or: python -m sglang.launch_server --model-path Qwen/Qwen2.5-VL-7B-Instruct --port 30000   # http://localhost:30000/v1
+# or: ollama pull qwen2.5vl:7b && ollama serve                                          # http://localhost:11434/v1
 
-**2. Register it** in `configs/models.yaml` (commented templates are included in the file):
+# 2. register it: either in the web UI (API -> "+ Add model": name / model_id /
+#    base_url / key blank / vision checked), or as one entry in configs/models.yaml
+#    (commented templates included):
+#      - name: qwen-vl-local
+#        provider: openai_compat
+#        base_url: http://localhost:8000/v1
+#        model_id: Qwen/Qwen2.5-VL-7B-Instruct
+#        capabilities: [text, vision]
 
-```yaml
-  - name: qwen-vl-local
-    provider: openai_compat
-    base_url: http://localhost:8000/v1        # the endpoint printed above
-    model_id: Qwen/Qwen2.5-VL-7B-Instruct      # the model name the server expects (Ollama: qwen2.5vl:7b)
-    capabilities: [text, vision]              # vision is required for image / video / 3D
-```
-
-Local servers usually need no API key; omit `api_key`. You can also add the model in the web UI
-(**API -> + Add model**), which saves it to `configs/models.local.yaml`.
-
-**3. Use it**
-
-```bash
+# 3. test it, then use it
 omnisg config qwen-vl-local --test
 omnisg parse photo.jpg --model qwen-vl-local
 ```
 
-The paper uses `gpt-5.6-luna`; open models work through the same interface, but the quality of the
-scene graphs depends on the model.
+Notes:
 
-## 5. Paper: results, datasets, and evaluation
+- local endpoints usually need **no API key**: leave the field blank or omit it;
+- image / video / 3D pipelines require `capabilities: [text, vision]`;
+- models added in the web panel are saved in `configs/models.local.yaml` (git-ignored) and are
+  available to the CLI and SDK too;
+- the paper uses `gpt-5.6-luna`; open models work through the same interface, but the quality of the
+  scene graphs depends on the model.
 
-OmniSG is described in the paper *OmniSG: Omni-modal Scene Graph Parser*
-(AAAI 2027 Workshop on Geometric and Spatial Reasoning in Vision-Language Models, GSR-VLM). Because recall against
-fixed-vocabulary annotations cannot assess open-vocabulary outputs, every predicted object and relation
-was judged by humans on 50 VG150 images, 10 PVSG videos, and five 3D scenes from 3DSSG and ScanNet++.
-OmniSG finds the most correct end-to-end triples in all three modalities:
+## Configuration
+
+- `configs/config.yaml`: pipeline behavior, e.g. `image.pipeline_mode` (`node_first_pairwise` /
+  `triplet_first`), `image.node_first.*` (discovery rounds, SAM 3 grounding, pair proposal),
+  `video.*` (keyframe budget, SAM 3 seeding, `propagate_stride` to trade tracking density for speed),
+  `pointcloud.*` (pipeline mode, rendered views, relation gating), `rgbd.*`.
+- `configs/config.*.yaml`: the frozen configurations of the paper and the baselines.
+- `configs/models.yaml`: model registry; add a model = add one entry
+  (name / provider / base_url / model_id / api_key / capabilities). Keys resolve from `.env`.
+
+## Paper results
+
+OmniSG is described in *OmniSG: Omni-modal Scene Graph Parser* (AAAI 2027 Workshop on Geometric and
+Spatial Reasoning in Vision-Language Models, GSR-VLM). Recall against fixed-vocabulary annotations
+cannot assess open-vocabulary outputs, so every predicted object and relation was judged by humans on
+50 VG150 images, 10 PVSG videos, and five 3D scenes from 3DSSG and ScanNet++:
 
 | Correct end-to-end triples | Images (VG150) | Videos (PVSG) | 3D scenes |
 |---|---:|---:|---:|
 | Direct VLM generation | 464 | 59 | 1 |
-| Triple-First (SAM3) | 470 | – | – |
-| **OmniSG (Node-First, SAM3)** | **865** | **380** | **55** |
+| Triple-First (SAM 3) | 470 | – | – |
+| **OmniSG (Node-First, SAM 3)** | **865** | **380** | **55** |
 
-The frozen configurations, sample lists, and commands to reproduce every result, the dataset
-preparation, and the evaluation protocol are in **[docs/PAPER.md](docs/PAPER.md)**.
-The human annotations and model outputs are released on Hugging Face (link in docs/PAPER.md).
+The full results, the evaluation protocol, the sample lists, and the commands to reproduce every row
+are in **[paper_README.md](paper_README.md)**.
+
+## Example data
+
+Only license-clean samples ship with the repo (`examples/text_demo.txt`,
+`examples/images/dog-park.jpg`, `examples/eval/{gold,pred}.json`). The datasets used in the paper are
+**not redistributable**; fetch them yourself (preparation steps in [paper_README.md](paper_README.md)):
+
+- **Images**: [Visual Genome](https://homes.cs.washington.edu/~ranjay/visualgenome/) (VG150 split)
+- **Videos**: [PVSG](https://github.com/LilyDaytoy/OpenPVSG)
+- **3D**: [3RScan](https://github.com/WaldJohannaU/3RScan) + [3DSSG](https://3dssg.github.io/), and
+  [ScanNet++](https://kaldir.vc.in.tum.de/scannetpp/)
+
+Your own images, videos, and meshes work as they are; drop them into `examples/` to have them listed
+as samples in the web UI.
 
 ## Project layout
 
 ```
 omnisg/
   core/         SceneGraph schema, modality detection, pipeline runner
-  pipelines/    per-modality step graphs (YAML)
-  operators/    image_* / video_* / pc_* / rgbd_* / text_* operators
+  pipelines/    per-modality step graphs (YAML, operators swappable per step)
+  operators/    text_* / image_* / video_* / pc_* / rgbd_* pipeline operators
   vision/       SAM 2.1 / SAM 3 backends, mesh rendering, view selection, RGB-D fusion
   llm/          model registry and OpenAI-compatible client (+ offline mock)
-  eval/         evaluation utilities
+  eval/         protocols, matchers, metrics
   server/       FastAPI backend of the web demo
-  web_static/   web demo (no build step)
-configs/        default, paper and baseline configurations; model registry
+  web_static/   no-build frontend (cytoscape + three.js, vendored)
+configs/        default, paper, and baseline configurations; model registry
 data/           evaluation sample lists and input manifests (paper)
 scripts/        batch runners, sample selection, ablation and analysis tools
-docs/           web demo guide, paper reproduction guide
 tests/          unit tests (offline)
 ```
+
+## Updates
+
+- [x] text · image · video · 3D · RGB-D parsing with the Node-First pipeline
+- [x] web demo, local models (vLLM / LMDeploy / SGLang / Ollama)
+- [x] paper configurations, sample lists, and reproduction scripts
+- [ ] human annotations and model outputs on Hugging Face
+- [ ] PyPI release, Dockerfile
 
 ## License
 

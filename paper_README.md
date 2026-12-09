@@ -1,4 +1,4 @@
-> [Back to the main README](../README.md#5-paper-results-datasets-and-evaluation)
+> [Back to the main README](README.md#paper-results)
 
 # Paper: results, datasets, and evaluation
 
