@@ -77,7 +77,7 @@ image:
         max_workers: 12
     sam3_grounding:
       use_box_prompt: false  # Main pipeline: SAM3 text-only (VLM label only, never the VLM bbox; VLM bbox is the fallback). true = text + node box.
-      enabled: false  # Enable with batch runner --sam3; requires SAM3 weights.
+      enabled: true   # = paper / web default. Falls back to VLM boxes when checkpoints/sam3 is missing or the mock model is used.
       device: auto
       checkpoint_dir: checkpoints/sam3
       score_threshold: 0.5
@@ -185,7 +185,7 @@ rgbd:
   max_points: 80000
   min_depth: 0.1          # metres after dividing raw depth by depth_scale
   max_depth: 8.0
-  pipeline_mode: original  # original (back-project + concatenate frames, old 3D route) | node_first (TSDF mesh -> point-cloud node-first; uses the pointcloud: section)
+  pipeline_mode: node_first  # node_first (TSDF mesh -> 3D Node-first main pipeline, settings from pointcloud.node_first_config; needs camera poses) | original (back-project + concatenate frames, older 3D route)
   tsdf:                    # rgbd node_first only; frames need camera_to_world poses (metres, Z up), static scene
     voxel_size: 0.02       # metres
     sdf_trunc: null        # metres; null = 4 x voxel_size
@@ -196,7 +196,10 @@ rgbd:
     min_component_triangles: 1000  # drop mesh fragments with fewer triangles (stray surfaces inflate the scene bounds)
 
 pointcloud:
-  pipeline_mode: original  # original | node_first; original preserves the existing pointcloud route
+  pipeline_mode: node_first  # node_first = 3D main pipeline (paper / web default) | original = segment instances first + geometric 3DSSG predicates (Triple-first in the web demo)
+  # With node_first, the run takes ALL settings from this file (identical to the paper's frozen
+  # configs/config.pointcloud-eval-triple-round.yaml); the keys below then apply only to pipeline_mode: original.
+  node_first_config: configs/config.pointcloud-scannetpp-mainline.yaml
   renderer: auto          # auto = UV-textured OBJ when available, otherwise legacy; textured_uv | legacy
   save_render_maps: false # optionally save depth/face/point maps for alignment debugging
   seg: auto              # auto = GT annotations > SAM3 multi-view > geometric clustering; can force gt/sam3/geometric
