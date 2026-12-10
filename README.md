@@ -89,7 +89,8 @@ omnisg parse photo.jpg --model mock                                 # offline sm
 
 The modality is detected from the input (`--modality` overrides it). `configs/config.yaml` is used by
 default; the configurations of the paper are in `configs/` (see [paper_README.md](paper_README.md)),
-e.g. `config.image-node-first-sam3-textonly.yaml` adds SAM 3 masks to images.
+e.g. `config.image-node-first-sam3-textonly.yaml` adds SAM 3 masks to images. The pipeline and backend
+choices are explained in [pipeline_README.md](pipeline_README.md).
 
 ### Python SDK
 
@@ -126,6 +127,10 @@ omnisg serve --host 0.0.0.0 --port 8230    # reachable from other machines (e.g.
 The web UI has five input tabs (text / image / video / 3D / RGB-D), a live pipeline progress view, and
 modality-native result views, all linked to the interactive graph. A step-by-step walkthrough (every
 modality, model setup, evaluation page) is in **[WebUI_README.md](WebUI_README.md)**.
+
+How to choose the pipeline (**Node-first** or **Triple-first**) and the grounding, relation, and 3D
+segmentation backends, with recommended settings and the matching configuration keys, is explained in
+**[pipeline_README.md](pipeline_README.md)**.
 
 ## Local models (vLLM / LMDeploy / SGLang / Ollama)
 

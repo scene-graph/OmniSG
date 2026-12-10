@@ -133,6 +133,8 @@ Any key can be set in a YAML file passed with `--config` / `parse(config=...)`; 
 is used when none is given. The frozen configurations of the paper are `configs/config.*-eval-*.yaml`,
 `configs/config.image-*.yaml`, and `configs/config.*-gpt-direct-baseline.yaml`.
 
+When to use which pipeline or backend is explained in [pipeline_README.md](pipeline_README.md).
+
 ### `configs/config.yaml`: pipeline behavior
 
 **Image (`image.*`)**
