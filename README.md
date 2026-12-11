@@ -23,7 +23,12 @@ runs the matching parsing pipeline, and returns a <b>grounded, open-vocabulary s
 unified JSON format, together with an interactive web visualization. No training is needed: any
 OpenAI-compatible vision-language model (VLM) can drive it, including local models.
 
-![OmniSG web demo](assets/omnisg_webui_long.png)
+The same image (`examples/images/dog-park.jpg`) parsed in the web demo with both pipelines
+(recordings sped up):
+
+| Node-first (default) | Triple-first |
+|---|---|
+| ![Node-first run on dog-park.jpg](assets/omnisg_demo_node_first.gif) | ![Triple-first run on dog-park.jpg](assets/omnisg_demo_triple_first.gif) |
 
 ---
 
@@ -142,11 +147,7 @@ The web UI has five input tabs (text / image / video / 3D / RGB-D), a live pipel
 modality-native result views, all linked to the interactive graph. A step-by-step walkthrough (every
 modality, model setup, evaluation page) is in **[WebUI_README.md](WebUI_README.md)**.
 
-The same image (`examples/images/dog-park.jpg`) parsed with both pipelines (recordings sped up):
-
-| Node-first (default) | Triple-first |
-|---|---|
-| ![Node-first run on dog-park.jpg](assets/omnisg_demo_node_first.gif) | ![Triple-first run on dog-park.jpg](assets/omnisg_demo_triple_first.gif) |
+![OmniSG web demo](assets/omnisg_webui_long.png)
 
 How to choose the pipeline (**Node-first** or **Triple-first**) and the grounding, relation, and 3D
 segmentation backends, with recommended settings and the matching configuration keys, is explained in
