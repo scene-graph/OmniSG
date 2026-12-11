@@ -14,7 +14,6 @@
 </p>
 
 <p align="center">
-  📄 <a href="https://arxiv.org/abs/2612.16466"><b>Paper (arXiv:2612.16466)</b></a> ·
   AAAI 2027 Workshop on Geometric and Spatial Reasoning in Vision-Language Models (GSR-VLM)
 </p>
 
