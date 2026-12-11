@@ -7,9 +7,15 @@
 
 <p align="center"><b>OmniSG: Omni-modal Scene Graph Parser</b></p>
 <p align="center">
+  <a href="https://arxiv.org/abs/2612.16466"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2612.16466-b31b1b"></a>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="platform" src="https://img.shields.io/badge/local-CUDA%20%7C%20Mac%20MPS%20%7C%20CPU-green">
+</p>
+
+<p align="center">
+  📄 <a href="https://arxiv.org/abs/2612.16466"><b>Paper (arXiv:2612.16466)</b></a> ·
+  AAAI 2027 Workshop on Geometric and Spatial Reasoning in Vision-Language Models (GSR-VLM)
 </p>
 
 Feed it <b>text, an image, a video, a 3D scene, or an RGB-D sequence</b>. OmniSG detects the modality,
@@ -270,6 +276,7 @@ the 3DSSG release. The vendored cytoscape.js and three.js keep their MIT licence
   title     = {OmniSG: Omni-modal Scene Graph Parser},
   author    = {Zhang, Yue and Yan, Yixin and Wu, Shengqiong},
   booktitle = {AAAI 2027 Workshop on Geometric and Spatial Reasoning in Vision-Language Models (GSR-VLM)},
-  year      = {2027}
+  year      = {2027},
+  url       = {https://arxiv.org/abs/2612.16466}
 }
 ```
