@@ -12,6 +12,8 @@ def ray_scene(vertices, faces):
     scene.add_triangles(o3d.t.geometry.TriangleMesh(
         o3d.core.Tensor(np.asarray(vertices, np.float32)),
         o3d.core.Tensor(np.asarray(faces, np.uint32))))
+    # Build the acceleration structure now, so concurrent pair threads only read it.
+    scene.cast_rays(o3d.core.Tensor(np.zeros((1, 6), np.float32)))
     return scene
 
 
@@ -202,17 +204,13 @@ class PairViewSelector:
             'free_space_note':'Conservative bounds + surface clearance + small watertight component occupancy; room interiors/open meshes have no exact free-space guarantee.'}
 
 
-def relationship_pair_image(ctx, a, b):
-    """Return one montage path to preserve the VLM's single-image interface."""
-    import copy
-    from PIL import Image
-    from .textured_renderer import find_textured_obj, load_textured_mesh, render_textured_mesh_view
-    from .pointcloud import render_mesh_view
-    from ..operators.pc_graph import _pair_crop
+def prepare_relationship_views(ctx):
+    """Build the per-scene selector (and textured render data) once; safe to call again.
+
+    Call this before rendering pairs from several threads, so the threads share it."""
+    from .textured_renderer import find_textured_obj, load_textured_mesh, prepare_textured_scene
     cfg=(ctx.config.get('pointcloud') or {}).get('relationship_view_selection') or {}
-    data=ctx.state['pc']; instances=ctx.state['instances']
-    root=Path(ctx.state['pc_dir'])/'relationship_views'/f'pair_{a}_{b}'
-    root.mkdir(parents=True,exist_ok=True)
+    data=ctx.state['pc']
     key='_relationship_view_selector'
     if key not in ctx.state:
         # Same renderer rule as pc_render_views: UV-textured mesh when available, else a
@@ -236,18 +234,35 @@ def relationship_pair_image(ctx, a, b):
                 raise ValueError('visibility_aware requires triangle faces (UV-textured mesh or a plain mesh '
                                  'whose faces were kept; raise pointcloud.max_points above the vertex count)')
             selector=PairViewSelector(data['points'][:data.get('n_base',len(data['points']))],data['faces'],cfg)
-        ctx.state[key]=(mesh,selector)
-    mesh,selector=ctx.state[key]
+        prepared=prepare_textured_scene(mesh,data['faces']) if mesh is not None else None
+        ctx.state[key]=(mesh,selector,prepared)
+    ctx.state.setdefault('relationship_view_reports',{})
+    return ctx.state[key]
+
+
+def relationship_pair_image(ctx, a, b):
+    """Return one montage path to preserve the VLM's single-image interface."""
+    import copy
+    from PIL import Image
+    from .textured_renderer import render_textured_mesh_view
+    from .pointcloud import render_mesh_view
+    from ..operators.pc_graph import _pair_crop
+    cfg=(ctx.config.get('pointcloud') or {}).get('relationship_view_selection') or {}
+    data=ctx.state['pc']; instances=ctx.state['instances']
+    root=Path(ctx.state['pc_dir'])/'relationship_views'/f'pair_{a}_{b}'
+    root.mkdir(parents=True,exist_ok=True)
+    mesh,selector,prepared=prepare_relationship_views(ctx)
     poses,report=selector.select(instances[a]['point_idx'],instances[b]['point_idx'])
     if cfg.get('debug',False):
         (root/'summary.json').write_text(json.dumps(report,indent=2))
-    ctx.state.setdefault('relationship_view_reports',{})[f'{a}_{b}']=report
+    ctx.state['relationship_view_reports'][f'{a}_{b}']=report
     if not poses: return None
     panels=[]
     for rank,p in enumerate(poses):
         if mesh is not None:
             rgb,idx,_,_=render_textured_mesh_view(mesh,data['faces'],np.array(p['pos']),np.array(p['target']),
-                width=int(cfg.get('width',768)),height=int(cfg.get('height',768)),fov_deg=float(cfg.get('fov_deg',60)))
+                width=int(cfg.get('width',768)),height=int(cfg.get('height',768)),fov_deg=float(cfg.get('fov_deg',60)),
+                prepared=prepared)
         else:
             rgb,idx=render_mesh_view(data['points'],data['colors'],data['faces'],np.array(p['pos']),np.array(p['target']),
                 width=int(cfg.get('width',768)),height=int(cfg.get('height',768)),fov_deg=float(cfg.get('fov_deg',60)))

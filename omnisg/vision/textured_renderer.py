@@ -177,12 +177,17 @@ def _bilinear(texture: np.ndarray, uv: np.ndarray) -> np.ndarray:
     return (top * (1.0 - wy) + bottom * wy).clip(0, 255).astype(np.uint8)
 
 
-def render_textured_mesh_view(
-        mesh: TexturedMesh, faces: np.ndarray,
-        cam_pos: np.ndarray, target: np.ndarray,
-        width: int = 768, height: int = 768, fov_deg: float = 60.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Render RGB, point-index, depth and local-face maps without a display."""
+@dataclass(frozen=True)
+class PreparedTexturedScene:
+    """Per-scene render data that does not depend on the camera (reusable, thread-safe)."""
+    faces: np.ndarray
+    face_uvs: np.ndarray
+    face_materials: np.ndarray
+    scene: object
+
+
+def prepare_textured_scene(mesh: TexturedMesh, faces: np.ndarray) -> PreparedTexturedScene:
+    """Align UVs/materials and build the raycasting scene once, for many views."""
     import open3d as o3d
 
     faces = np.asarray(faces, dtype=np.int64)
@@ -193,6 +198,28 @@ def render_textured_mesh_view(
     )
     scene = o3d.t.geometry.RaycastingScene()
     scene.add_triangles(tensor_mesh)
+    # Build the acceleration structure now, so later concurrent queries only read it.
+    scene.cast_rays(o3d.core.Tensor(np.zeros((1, 6), np.float32)))
+    return PreparedTexturedScene(faces, face_uvs, face_materials, scene)
+
+
+def render_textured_mesh_view(
+        mesh: TexturedMesh, faces: np.ndarray,
+        cam_pos: np.ndarray, target: np.ndarray,
+        width: int = 768, height: int = 768, fov_deg: float = 60.0,
+        prepared: PreparedTexturedScene | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Render RGB, point-index, depth and local-face maps without a display.
+
+    Pass `prepared` (from prepare_textured_scene for the same mesh and faces) to skip
+    the per-call UV alignment and scene build when rendering many views.
+    """
+    import open3d as o3d
+
+    if prepared is None:
+        prepared = prepare_textured_scene(mesh, faces)
+    faces, face_uvs, face_materials, scene = (
+        prepared.faces, prepared.face_uvs, prepared.face_materials, prepared.scene)
 
     forward = np.asarray(target, dtype=np.float32) - np.asarray(cam_pos, dtype=np.float32)
     forward /= np.linalg.norm(forward) + 1e-9

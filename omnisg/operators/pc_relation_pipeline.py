@@ -32,10 +32,20 @@ def predict_pointcloud_relations(ctx):
     ctx.state['inst_stats']=_stats(data,nodes)
     node_map={f'n{i}':{'id':f'n{i}','label':n.get('label') or n.get('hint') or 'object'} for i,n in enumerate(nodes)}
     views=[]; failed=[]
-    for r in scores['pairs']:
-        if not r['selected']: continue
-        a,b=int(r['node_a'][1:]),int(r['node_b'][1:])
-        path=_pair_crop(ctx,a,b)
+    selected=[(r,int(r['node_a'][1:]),int(r['node_b'][1:])) for r in scores['pairs'] if r['selected']]
+    view_cfg=cfg.get('relationship_view_selection') or {}
+    # Pair views are independent, so render them concurrently (results keep the pair order).
+    # relationship_view_selection.workers: 1 = one pair at a time.
+    workers=max(1,min(int(view_cfg.get('workers',8)),len(selected) or 1))
+    if workers>1 and view_cfg.get('method','original')=='visibility_aware':
+        from ..vision.relationship_views import prepare_relationship_views
+        from concurrent.futures import ThreadPoolExecutor
+        prepare_relationship_views(ctx)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            paths=list(pool.map(lambda job:_pair_crop(ctx,job[1],job[2]),selected))
+    else:
+        paths=[_pair_crop(ctx,a,b) for _,a,b in selected]
+    for (r,a,b),path in zip(selected,paths):
         if path:
             views.append({'task_id':r['pair_id'],'node_a':r['node_a'],'node_b':r['node_b'],'image':path})
         else: failed.append((a,b))
