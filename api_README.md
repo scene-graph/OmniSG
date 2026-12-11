@@ -11,6 +11,7 @@ The web UI, CLI, and SDK share one implementation, so results match across all t
 ```bash
 # Environment (Python 3.10+)
 conda create -n omnisg python=3.10 && conda activate omnisg
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128   # match your CUDA
 pip install -e ".[image,video,pointcloud,rgbd]"   # text-only needs no extras
 
 # Model keys: copy the template and fill it in (.env is loaded automatically)
@@ -40,8 +41,8 @@ omnisg serve                     # -> http://127.0.0.1:8230
 # Parse --------------------------------------------------------------
 omnisg parse "A young girl is feeding pigeons in the park." --model gpt-5.6-luna
 omnisg parse photo.jpg -o out.json --model gpt-5.6-luna
-omnisg parse scene.ply -o scene.json --model gpt-5.6-luna \
-    --config configs/config.pointcloud-eval-triple-round.yaml
+omnisg parse scene.ply -o scene.json --model gpt-5.6-luna      # 3D Node-first (default)
+omnisg parse photo.jpg --config configs/config.image-triplet-first-sam3-baseline.yaml   # another config
 #   --model     name from the model registry (configs/models.yaml); default: the registry's `default:`
 #   --modality  text | image | video | pointcloud | rgbd (auto-detected by default)
 #   --config    config YAML (default: configs/config.yaml)
@@ -83,10 +84,9 @@ from omnisg import parse
 
 # Parse: auto-detects the modality and runs the matching pipeline
 graph = parse("A young girl is feeding pigeons in the park.", model="gpt-5.6-luna")
+graph = parse("scene.ply", model="gpt-5.6-luna")                   # 3D Node-first (default)
 graph = parse("photo.jpg", model="gpt-5.6-luna",
-              config="configs/config.image-node-first-sam3-textonly.yaml")   # yaml path or dict
-graph = parse("scene.ply", model="gpt-5.6-luna",
-              config="configs/config.pointcloud-eval-triple-round.yaml")
+              config="configs/config.image-triplet-first-sam3-baseline.yaml")   # yaml path or dict
 
 graph.nodes, graph.edges          # pydantic objects
 graph.to_json("out.json")         # unified SceneGraph JSON (shared by the web UI and evaluation)
@@ -142,7 +142,7 @@ When to use which pipeline or backend is explained in [pipeline_README.md](pipel
 | Key | Default | Meaning |
 |---|---|---|
 | `pipeline_mode` | `node_first_pairwise` | `node_first_pairwise` (OmniSG) or `triplet_first` (baseline: VLM triples first, then grounding). |
-| `node_first.sam3_grounding.enabled` | `false` | Ground discovered objects with SAM 3 masks (text prompt = the object label). `false` keeps VLM boxes, which need no local weights. The paper configs and the web UI's SAM 3 option turn it on. |
+| `node_first.sam3_grounding.enabled` | `true` | Ground discovered objects with SAM 3 masks (text prompt = the object label). `false` keeps VLM boxes, which need no local weights. Falls back to VLM boxes automatically when `checkpoints/sam3` is missing or the `mock` model is used. |
 | `node_first.supplemental_discovery.max_rounds` | `2` | Extra discovery rounds after grounding (full-image audit + 2x2 tiles) to find missed objects. |
 | `node_first.fine_naming.enabled` | `true` | Re-name each node from its final box (`raw_label`). |
 | `node_first.pair_proposal.*` | `nearest_k: 2`, ... | Which object pairs are sent to relation judgment (nearest neighbors, extra neighbors for people and small objects). |
@@ -154,7 +154,7 @@ When to use which pipeline or backend is explained in [pipeline_README.md](pipel
 | Key | Default | Meaning |
 |---|---|---|
 | `pipeline_mode` | `node_first` | `node_first` (OmniSG) or `triplet_first`. |
-| `sam3_grounding.enabled` | `true` | SAM 3 masks on keyframes; they seed SAM 2.1 tracking. |
+| `sam3_grounding.enabled` | `true` | SAM 3 masks on keyframes; they seed SAM 2.1 tracking. Same automatic fallback as for images. |
 | `ground` | `sam2` | Track seeding: `vlm` (sparse keyframe boxes only, no local model), `sam2`, or `sam3`. |
 | `supplemental_discovery.max_rounds` | `1` | Supplemental discovery rounds per keyframe. |
 | `max_frames` / `min_frames` / `seconds_per_keyframe` | `40` / `4` / `8` | Keyframe budget: `ceil(duration / 8 s)` clamped to [4, 40]. |
@@ -167,8 +167,8 @@ When to use which pipeline or backend is explained in [pipeline_README.md](pipel
 
 | Key | Default | Meaning |
 |---|---|---|
-| `pipeline_mode` | `original` | `node_first` (OmniSG; set by `config.pointcloud-eval-triple-round.yaml`) or `original` (segment instances first, then name them). |
-| `global_discovery_view_selection.method` | `original` | View selection for discovery; the paper uses `triple_round` (14 views in three rounds). |
+| `pipeline_mode` | `node_first` | `node_first` (OmniSG) or `original` (segment instances first, then name them; Triple-first in the web demo). |
+| `node_first_config` | `configs/config.pointcloud-scannetpp-mainline.yaml` | With `node_first`, all settings of the run are read from this file (identical to the paper's frozen `config.pointcloud-eval-triple-round.yaml`: 14 views in three discovery rounds, SAM 3, fusion, VLM relations). Remove the key to use the `pointcloud.*` keys of the current file instead. The keys below apply to `original`, which is also used automatically when the input is a point cloud without triangle faces or the SAM 3 weights are missing. |
 | `seg` | `auto` | Instance segmentation of the `original` pipeline: `gt`, `sam3`, or `geometric` (DBSCAN). |
 | `ring_views` / `top_views` / `render_size` | `8` / `1` / `768` | Rendered views of the `original` pipeline. |
 | `max_points` / `densify_points` | `400000` / `250000` | Downsampling cap; surface sampling of meshes for denser renders. |
@@ -178,7 +178,7 @@ When to use which pipeline or backend is explained in [pipeline_README.md](pipel
 
 | Key | Default | Meaning |
 |---|---|---|
-| `pipeline_mode` | `original` | `node_first` (TSDF mesh, then the 3D Node-First pipeline; needs camera poses) or `original` (back-projection). |
+| `pipeline_mode` | `node_first` | `node_first` (TSDF mesh, then the 3D Node-first pipeline of `pointcloud.node_first_config`; needs camera poses) or `original` (back-projection). |
 | `tsdf.voxel_size` / `tsdf.depth_trunc` | `0.02` / `5.0` | TSDF voxel size and maximum depth, in metres. |
 | `max_frames` | `8` | Frames fused by the `original` pipeline. |
 

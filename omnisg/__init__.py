@@ -39,12 +39,30 @@ def _sam3_ready(checkpoint_dir: Optional[str]) -> bool:
     return (Path(checkpoint_dir or "checkpoints/sam3") / "config.json").exists()
 
 
-def _prepare_config(config: dict, modality: str, model: Optional[str]) -> tuple[dict, list[str]]:
+def _has_triangle_faces(source: Optional[str]) -> bool:
+    """True if the 3D input is a mesh (.ply with a non-empty face element); header only."""
+    if not source or Path(source).suffix.lower() != ".ply" or not Path(source).is_file():
+        return False
+    with open(source, "rb") as f:
+        for _ in range(200):
+            line = f.readline()
+            if not line or line.strip() == b"end_header":
+                break
+            parts = line.split()
+            if len(parts) == 3 and parts[0] == b"element" and parts[1] == b"face":
+                return int(parts[2]) > 0
+    return False
+
+
+def _prepare_config(config: dict, modality: str, model: Optional[str],
+                    source: Optional[str] = None) -> tuple[dict, list[str]]:
     """Runtime defaults shared by the CLI and the SDK (the web demo applies the same choices).
 
     * 3D / RGB-D Node-first: when the config names ``pointcloud.node_first_config`` (as
       ``configs/config.yaml`` does), the run uses that file, which holds the 3D main-pipeline
       settings of the web demo and the paper.
+      3D Node-first needs a triangle mesh and the SAM 3 weights; otherwise the ``original``
+      3D pipeline of the same config runs instead.
     * SAM 3 grounding of images and video keyframes falls back to VLM boxes when the SAM 3
       weights are not installed, or when the offline ``mock`` model is used.
     """
@@ -57,14 +75,24 @@ def _prepare_config(config: dict, modality: str, model: Optional[str]) -> tuple[
             if not Path(ref).exists():
                 raise FileNotFoundError(f"pointcloud.node_first_config not found: {ref}")
             main = yaml.safe_load(Path(ref).read_text(encoding="utf-8")) or {}
-            main.setdefault("pointcloud", {})
-            if modality == "rgbd":
-                # TSDF mesh has vertex colours only (no UV texture)
-                main["rgbd"] = {**(cfg.get("rgbd") or {}), "pipeline_mode": "node_first"}
-                main["pointcloud"]["renderer"] = "legacy"
+            reason = None
+            if modality == "pointcloud" and source is not None and not _has_triangle_faces(source):
+                reason = "the input has no triangle faces (Node-first needs a mesh)"
+            elif not _sam3_ready((main.get("sam3") or {}).get("checkpoint_dir")):
+                reason = "SAM 3 weights not found (run: omnisg models download sam3)"
+            if reason:
+                cfg = copy.deepcopy(cfg)
+                cfg[modality]["pipeline_mode"] = "original"
+                notes.append(f"3D Node-first not available, using the original 3D pipeline: {reason}")
             else:
-                main["pointcloud"]["renderer"] = "auto"  # textured UV mesh when available
-            cfg = main
+                main.setdefault("pointcloud", {})
+                if modality == "rgbd":
+                    # TSDF mesh has vertex colours only (no UV texture)
+                    main["rgbd"] = {**(cfg.get("rgbd") or {}), "pipeline_mode": "node_first"}
+                    main["pointcloud"]["renderer"] = "legacy"
+                else:
+                    main["pointcloud"]["renderer"] = "auto"  # textured UV mesh when available
+                cfg = main
     if modality in ("image", "video"):
         image_cfg = (cfg.get("image") or {})
         node = image_cfg.get("node_first") or {}
@@ -109,7 +137,7 @@ def parse(
     """
     config = _resolve_config(config)
     modality = modality or planner.detect_modality(source)
-    config, notes = _prepare_config(config, modality, model)
+    config, notes = _prepare_config(config, modality, model, source)
     for note in notes:
         print(f"[omnisg] {note}", file=sys.stderr)
     text, source_file = None, None

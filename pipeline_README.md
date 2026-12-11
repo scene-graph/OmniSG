@@ -48,6 +48,9 @@ Per modality:
   splits the scene into instances (`3D SEG`), names each instance by VLM voting over several views, and
   derives 3DSSG-style spatial predicates (on, close by, bigger than, ...) from the geometry. Use it for
   geometry-based relations, or with `GT annotations` to study an upper bound on 3RScan scans.
+  Node-first needs a triangle mesh (e.g. a `.ply` with faces) and the SAM 3 weights; for a point cloud
+  without faces (`.pcd`, `.npy`, or a `.ply` with vertices only) use Triple-first · original. The CLI and
+  Python API switch to it automatically in these cases and print a message.
 - **RGB-D**: Node-first fuses the posed frames into a mesh (TSDF) and then runs the 3D Node-first
   pipeline; it needs metric camera poses. Triple-first · original back-projects a few frames into a point
   cloud and runs the original 3D route.
@@ -116,9 +119,9 @@ graph = parse("photo.jpg", model="gpt-5.6-luna", config=cfg)
 |---|---|
 | PIPELINE (image) | `image.pipeline_mode`: `node_first_pairwise` (Node-first) or `triplet_first` |
 | PIPELINE (video) | `video.pipeline_mode`: `node_first` or `triplet_first` |
-| PIPELINE (3D) | Node-first: use `configs/config.pointcloud-eval-triple-round.yaml` (the paper and the web demo use the same settings). Triple-first · original: `pointcloud.pipeline_mode: original` (the default in `configs/config.yaml`) |
-| PIPELINE (RGB-D) | `rgbd.pipeline_mode`: `node_first` (start from the 3D Node-first configuration and set `pointcloud.renderer: legacy`) or `original` |
-| GROUNDING (image, Node-first) | SAM 3: `image.node_first.sam3_grounding.enabled: true` (as in `configs/config.image-node-first-sam3-textonly.yaml`); SAM 2.1: `image.node_first.mask_backend: sam2`; VLM bbox: neither (the default in `configs/config.yaml`) |
+| PIPELINE (3D) | `pointcloud.pipeline_mode`: `node_first` (default; settings read from `pointcloud.node_first_config`, identical to the paper) or `original` |
+| PIPELINE (RGB-D) | `rgbd.pipeline_mode`: `node_first` (default; same 3D settings) or `original` |
+| GROUNDING (image, Node-first) | SAM 3: `image.node_first.sam3_grounding.enabled: true` (default; falls back to VLM boxes without the SAM 3 weights or with the `mock` model); SAM 2.1: `enabled: false` and `image.node_first.mask_backend: sam2`; VLM bbox: `enabled: false` |
 | GROUNDING (image, Triple-first) | `operators.image.ground`: `sam3_cascade`, `sam2_box_ground`, or `vlm_box_ground` |
 | GROUNDING (video) | `video.ground`: `sam2`, `sam3`, or `vlm`; for VLM boxes with Node-first also set `video.sam3_grounding.enabled: false` |
 | RELATIONS (image, video) | `image.node_first.edge_prediction.backend`: `vlm` or `relate_anything`; relation model: `image.node_first.edge_prediction.model: <registry name>` |

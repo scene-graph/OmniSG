@@ -45,6 +45,8 @@ the entire stack offline**, so every pipeline, test, and web page works without 
 ```bash
 git clone https://github.com/ZoroZhang000/OmniSG.git && cd OmniSG
 conda create -n omnisg python=3.10 && conda activate omnisg
+# install PyTorch for your CUDA version first (https://pytorch.org/get-started/locally/), e.g. CUDA 12.8:
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install -e ".[image,video,pointcloud,rgbd]"   # drop extras you don't need; text needs none
 
 # local segmentation weights (needed for image / video / 3D grounding)
@@ -63,8 +65,11 @@ cp .env.example .env            # fill in OPENAI_API_KEY etc. (or skip and use t
 | `rgbd` | RGB-D fusion (open3d) |
 | `dev` | tests (`pytest -q`) |
 
-The exact package versions we used are in `requirements/frozen-env.txt` (Python 3.10,
-PyTorch 2.7.1 + CUDA 12.8). Mac (MPS) and CPU also work, more slowly.
+Install PyTorch first: a plain `pip install` picks the newest PyTorch build, which may need a newer
+NVIDIA driver than yours, and PyTorch then silently runs on the CPU. Check with
+`python -c "import torch; print(torch.cuda.is_available())"`. The exact package versions we used are
+in `requirements/frozen-env.txt` (Python 3.10, PyTorch 2.7.1 + CUDA 12.8). Mac (MPS) and CPU also
+work, more slowly.
 
 To set a key or an endpoint without editing files:
 
@@ -82,15 +87,18 @@ omnisg config gpt-5.6-luna --base-url https://my-proxy/v1
 omnisg parse "A young girl feeds pigeons near the fountain."        # text
 omnisg parse photo.jpg --model gpt-5.6-luna -o photo_graph.json     # image
 omnisg parse clip.mp4  --model gpt-5.6-luna -o clip_graph.json      # video
-omnisg parse scene.ply --model gpt-5.6-luna -o scene_graph.json \
-    --config configs/config.pointcloud-eval-triple-round.yaml       # 3D scene, paper pipeline
+omnisg parse scene.ply --model gpt-5.6-luna -o scene_graph.json    # 3D mesh or point cloud
 omnisg parse photo.jpg --model mock                                 # offline smoke test
 ```
 
-The modality is detected from the input (`--modality` overrides it). `configs/config.yaml` is used by
-default; the configurations of the paper are in `configs/` (see [paper_README.md](paper_README.md)),
-e.g. `config.image-node-first-sam3-textonly.yaml` adds SAM 3 masks to images. The pipeline and backend
-choices are explained in [pipeline_README.md](pipeline_README.md).
+The modality is detected from the input (`--modality` overrides it). The default configuration
+(`configs/config.yaml`) runs the same pipelines as the web demo and the paper: Node-first with SAM 3
+grounding for images and videos, and the 3D Node-first pipeline for 3D meshes and RGB-D. Without the
+SAM 3 weights, or with the `mock` model, images and videos fall back to VLM boxes; 3D inputs without
+the SAM 3 weights, and point clouds without triangle faces, fall back to the original 3D pipeline.
+A message on the terminal says when this happens.
+Other pipelines and backends are explained in [pipeline_README.md](pipeline_README.md); the frozen
+configurations of the paper are in `configs/` (see [paper_README.md](paper_README.md)).
 
 ### Python SDK
 

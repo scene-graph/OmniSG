@@ -26,6 +26,7 @@ def test_defaults_are_node_first(monkeypatch):
 
 def test_pointcloud_node_first_uses_main_pipeline_file(monkeypatch):
     monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(omnisg, "_sam3_ready", lambda d: True)
     cfg, notes = _prepare_config(_default(), "pointcloud", "mock")
     main = yaml.safe_load((ROOT / "configs/config.pointcloud-scannetpp-mainline.yaml").read_text())
     assert cfg["pointcloud"]["pipeline_mode"] == "node_first"
@@ -37,6 +38,7 @@ def test_pointcloud_node_first_uses_main_pipeline_file(monkeypatch):
 
 def test_rgbd_node_first_keeps_tsdf_settings(monkeypatch):
     monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(omnisg, "_sam3_ready", lambda d: True)
     default = _default()
     cfg, _ = _prepare_config(default, "rgbd", "mock")
     assert cfg["rgbd"]["pipeline_mode"] == "node_first"
@@ -88,3 +90,43 @@ def test_text_is_untouched(monkeypatch):
     default = _default()
     cfg, notes = omnisg._prepare_config(default, "text", "mock")
     assert cfg is default and notes == []
+
+
+def _write_ply(path, with_faces):
+    import numpy as np
+    from plyfile import PlyData, PlyElement
+    v = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], dtype=[("x", "f4"), ("y", "f4"), ("z", "f4")])
+    elements = [PlyElement.describe(v, "vertex")]
+    if with_faces:
+        f = np.array([([0, 1, 2],)], dtype=[("vertex_indices", "i4", (3,))])
+        elements.append(PlyElement.describe(f, "face"))
+    PlyData(elements).write(str(path))
+
+
+def test_point_cloud_without_faces_uses_original_route(monkeypatch, tmp_path):
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(omnisg, "_sam3_ready", lambda d: True)
+    cloud, mesh = tmp_path / "cloud.ply", tmp_path / "mesh.ply"
+    _write_ply(cloud, False)
+    _write_ply(mesh, True)
+    default = _default()
+    cfg, notes = _prepare_config(default, "pointcloud", "mock", str(cloud))
+    assert cfg["pointcloud"]["pipeline_mode"] == "original"
+    assert cfg["pointcloud"]["seg"] == default["pointcloud"]["seg"]
+    assert any("no triangle faces" in n for n in notes)
+    assert default["pointcloud"]["pipeline_mode"] == "node_first"
+    cfg, notes = _prepare_config(default, "pointcloud", "mock", str(mesh))
+    assert cfg["pointcloud"]["global_discovery_view_selection"]["method"] == "triple_round"
+    cfg, _ = _prepare_config(default, "pointcloud", "mock", str(tmp_path / "scan.pcd"))
+    assert cfg["pointcloud"]["pipeline_mode"] == "original"
+
+
+def test_3d_node_first_needs_sam3(monkeypatch, tmp_path):
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(omnisg, "_sam3_ready", lambda d: False)
+    mesh = tmp_path / "mesh.ply"
+    _write_ply(mesh, True)
+    for modality, source in (("pointcloud", str(mesh)), ("rgbd", None)):
+        cfg, notes = _prepare_config(_default(), modality, "mock", source)
+        assert cfg[modality]["pipeline_mode"] == "original"
+        assert any("omnisg models download sam3" in n for n in notes)

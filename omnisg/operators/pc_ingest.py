@@ -136,7 +136,9 @@ def pc_render_views(ctx: PipelineContext) -> PipelineContext:
         else:
             raise ValueError(
                 "global discovery selection requires a triangle mesh (UV-textured, or a plain mesh "
-                "whose faces were kept; raise pointcloud.max_points above the vertex count)")
+                "whose faces were kept; raise pointcloud.max_points above the vertex count). "
+                "For a point cloud without faces use pointcloud.pipeline_mode: original "
+                "(Triple-first in the web demo).")
         from ..vision.global_discovery_views import select_global_views, write_debug
         if global_method in ("dual_round", "triple_round"):
             from .pc_dual_discovery import dual_camera_specs
