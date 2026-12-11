@@ -23,13 +23,9 @@ nohup.out
 *_omnisg/
 # keyframes/
 
-# ---- Datasets and sample data (licenses forbid redistribution; see README for how to obtain) ----
-# 3RScan/3DSSG: academic-agreement data, apply and download yourself
-# examples/3D/
-# VidOR-style sample videos
-# examples/videos/
-# COCO-sourced sample images
-# examples/images/
+# ---- Datasets (licenses forbid redistribution; see README for how to obtain) ----
+# The web demo samples in examples/{images,videos,3D} are tracked (same set as scene-graph/OmniSG).
+examples/3D/scannetpp/
 # GQA and its derived samples
 datasets/
 examples/eval/gqa_gt.json

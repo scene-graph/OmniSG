@@ -203,9 +203,19 @@ are in **[paper_README.md](paper_README.md)**.
 
 ## Example data
 
-Only license-clean samples ship with the repo (`examples/text_demo.txt`,
-`examples/images/dog-park.jpg`, `examples/eval/{gold,pred}.json`). The datasets used in the paper are
-**not redistributable**; fetch them yourself (preparation steps in [paper_README.md](paper_README.md)):
+The web demo's sample inputs ship in `examples/` (the same set as
+[scene-graph/OmniSG](https://github.com/scene-graph/OmniSG)):
+
+| Folder | Contents | Source |
+|---|---|---|
+| `examples/images/` | 7 images | COCO (`000000*.jpg`) and other photos |
+| `examples/videos/` | 5 short clips + keyframes | VidOR-style clips |
+| `examples/3D/` | 5 scans with textured meshes, plus the 3DSSG class / relationship lists | [3RScan](https://github.com/WaldJohannaU/3RScan) + [3DSSG](https://3dssg.github.io/) |
+| `examples/eval/`, `examples/text_demo.txt` | evaluation sample, text demo | written for OmniSG |
+
+These samples remain under their original licenses and terms of use; use them for research only.
+The full datasets used in the paper are not included; fetch them yourself (preparation steps in
+[paper_README.md](paper_README.md)):
 
 - **Images**: [Visual Genome](https://homes.cs.washington.edu/~ranjay/visualgenome/) (VG150 split)
 - **Videos**: [PVSG](https://github.com/LilyDaytoy/OpenPVSG)
