@@ -155,4 +155,5 @@ Both use the human labels of the Node-First (VLM) predictions from the released 
 
 The human judgments of every predicted object and relation, the scene graphs of all compared methods,
 and the script that recomputes the results table are released on Hugging Face:
-**[link will be added]**
+**[zoro0209/omnisg-human-eval](https://huggingface.co/datasets/zoro0209/omnisg-human-eval)**. Its `scripts/recount_table2.py --check` recomputes
+the table from the released judgments and checks every number against the paper.
