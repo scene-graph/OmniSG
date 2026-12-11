@@ -109,7 +109,7 @@ def _auxiliary_check(scene, pos, target, lo, hi, clearance=.15, min_enclosure=.7
     return None
 
 
-def validate_auxiliary_specs(specs, vertices, faces, steps=16, max_fraction=.8):
+def validate_auxiliary_specs(specs, vertices, faces, steps=16, max_fraction=.8, min_enclosure=.75):
     """Slide each invalid auxiliary camera toward its target until valid; drop it otherwise."""
     import open3d as o3d
     v = np.asarray(vertices, np.float32)
@@ -122,7 +122,7 @@ def validate_auxiliary_specs(specs, vertices, faces, steps=16, max_fraction=.8):
         record = {'name': spec['name'], 'original_position': start.tolist(), 'status': 'dropped'}
         for fraction in np.linspace(0, max_fraction, steps+1):
             pos = start+fraction*(target-start)
-            reason = _auxiliary_check(scene, pos, target, lo, hi)
+            reason = _auxiliary_check(scene, pos, target, lo, hi, min_enclosure=min_enclosure)
             if fraction == 0:
                 record['original_rejection'] = reason
             if reason is None:
@@ -153,8 +153,15 @@ def dual_camera_specs(vertices, faces, cfg, size, render_faces):
     aux_records = None
     if triple:
         overview_specs = [s for s in specs if s['discovery_role'] == 'overview']
-        aux_specs, aux_records = validate_auxiliary_specs(
-            [s for s in specs if s['discovery_role'] == 'auxiliary'], vertices, faces)
+        aux_candidates = [s for s in specs if s['discovery_role'] == 'auxiliary']
+        aux_specs, aux_records = validate_auxiliary_specs(aux_candidates, vertices, faces)
+        if not aux_specs:
+            # Open or partly scanned rooms (missing walls) fail the enclosure test at every
+            # position. Retry without it; bounds, clearance and free-ahead checks still apply.
+            aux_specs, aux_records = validate_auxiliary_specs(
+                aux_candidates, vertices, faces, min_enclosure=0.)
+            for record in aux_records:
+                record['enclosure_check'] = 'relaxed_no_enclosed_position'
         specs = overview_specs+aux_specs
         if not aux_specs:
             raise RuntimeError('triple discovery has no valid auxiliary (0.3D) view')
