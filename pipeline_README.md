@@ -36,6 +36,13 @@ Grounding choices whose weights are missing are greyed out as "not ready"; the t
 | Weaknesses | More VLM calls (one per batch of pairs), so slower and costlier. | Objects appear only when the VLM mentions them in a relation; duplicate or missed objects are common. |
 | Use it for | Normal use and anything you want to evaluate or compare with the paper. | Quick previews, a baseline, or a slow/expensive model. |
 
+On `examples/images/dog-park.jpg`, Triple-first returns the dog and the floor; Node-first finds the
+smaller objects around it and the relations between them (recordings sped up):
+
+| Node-first (default) | Triple-first |
+|---|---|
+| ![Node-first run on dog-park.jpg](assets/omnisg_demo_node_first.gif) | ![Triple-first run on dog-park.jpg](assets/omnisg_demo_triple_first.gif) |
+
 Per modality:
 
 - **Image**: as above.
