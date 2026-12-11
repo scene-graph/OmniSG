@@ -11,23 +11,19 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="platform" src="https://img.shields.io/badge/local-CUDA%20%7C%20Mac%20MPS%20%7C%20CPU-green">
+  <img alt="Hugging Face" src="https://img.shields.io/badge/%F0%9F%A4%97-Hugging%20Face-FFD21E">
 </p>
 
-<p align="center">
-  AAAI 2027 Workshop on Geometric and Spatial Reasoning in Vision-Language Models (GSR-VLM)
-</p>
 
-Feed it <b>text, an image, a video, a 3D scene, or an RGB-D sequence</b>. OmniSG detects the modality,
-runs the matching parsing pipeline, and returns a <b>grounded, open-vocabulary scene graph</b> in one
-unified JSON format, together with an interactive web visualization. No training is needed: any
-OpenAI-compatible vision-language model (VLM) can drive it, including local models.
-
-The same image (`examples/images/dog-park.jpg`) parsed in the web demo with both pipelines
-(recordings sped up):
+**OmniSG** is a training-free framework for **open-vocabulary scene graph generation** across multiple modalities, including **text, images, videos, 3D scenes, and RGB-D sequences**. Powered by vision-language models (VLMs), OmniSG extracts objects, attributes, and their relations through modality-specific processing pipelines, and represents them in a **unified scene graph format**. The generated graphs can be explored through an **interactive web interface** and exported as structured JSON. OmniSG supports OpenAI-compatible model APIs, including locally deployed VLMs, without requiring additional model training.
 
 | Node-first (default) | Triple-first |
 |---|---|
 | ![Node-first run on dog-park.jpg](assets/omnisg_demo_node_first.gif) | ![Triple-first run on dog-park.jpg](assets/omnisg_demo_triple_first.gif) |
+
+<p align="center">
+  <em>The <a href="examples/images/dog-park.jpg">same image</a> parsed in the web demo with both pipelines (recordings sped up).</em>
+</p>
 
 ---
 
@@ -268,6 +264,7 @@ tests/          unit tests (offline)
 MIT (see `LICENSE`). SAM 2.1 and SAM 3 weights are downloaded separately under Meta's licences. The
 3DSSG class and predicate vocabularies in `omnisg/resources/` and `configs/dssg_predicates.json` follow
 the 3DSSG release. The vendored cytoscape.js and three.js keep their MIT licences.
+
 
 ## Citation
 
