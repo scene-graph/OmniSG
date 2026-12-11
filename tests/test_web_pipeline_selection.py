@@ -192,3 +192,21 @@ def test_video_node_first_vlm_ground_disables_keyframe_sam3(client, monkeypatch)
     assert response.status_code == 202, response.text
     assert captured["config"]["video"]["sam3_grounding"]["enabled"] is False
     assert captured["config"]["video"]["ground"] == "vlm"
+
+
+def test_3d_example_jobs_get_their_own_artifact_dir(client, monkeypatch, tmp_path):
+    scene = tmp_path / "examples" / "abcd1234-scene"
+    scene.mkdir(parents=True)
+    (scene / web._SCAN_PLY).write_bytes(b"ply\n")
+    monkeypatch.setitem(web._EXAMPLE_DIRS, "pointcloud", tmp_path / "examples")
+    seen = []
+    monkeypatch.setattr(web, "_run_job", lambda *args: seen.append((args[0], args[1], args[4])))
+    for _ in range(2):
+        body = web.api_create_upload_job(
+            file=None, model=None, ground=None, seg=None, example="abcd1234.ply",
+            pipeline_mode="triplet_first", relation_backend=None, relation_model=None)
+        assert body["job_id"]
+    (first_id, source, first), (second_id, _, second) = seen
+    assert source == str(scene / web._SCAN_PLY)  # the example itself is referenced, not copied
+    assert first["pointcloud"]["artifact_dir"] == str(tmp_path / first_id / "pointcloud")
+    assert second["pointcloud"]["artifact_dir"] == str(tmp_path / second_id / "pointcloud")

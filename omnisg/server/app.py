@@ -473,6 +473,11 @@ def api_create_upload_job(file: Optional[UploadFile] = File(None),
             _RESULTS_DIR / job_id / "node_first")
     if example_src is not None:
         source = str(example_src)  # reference the original path, no copy
+        # Write this job's artifacts under results/<job_id>/, not next to the shared
+        # example (runs with another model or settings would clash with its run files).
+        config = config or omnisg._resolve_config(None)
+        config.setdefault("pointcloud", {})["artifact_dir"] = str(
+            _RESULTS_DIR / job_id / "pointcloud")
     else:
         out_dir = _RESULTS_DIR / job_id
         out_dir.mkdir(parents=True, exist_ok=True)
